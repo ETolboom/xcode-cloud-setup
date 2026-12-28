@@ -6,7 +6,7 @@
   const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
   const FIRST_TIME = {{firstTime}}; // may create the app and a TestFlight group; identifiers.js has done the part before it
   const UPDATES_APP = '{{updatesApp}}'; // the GitHub App that syncs forks. Empty: automatic updates are not offered
-  const RELEASES = 'main', REBUILD = 'monthly-rebuild'; // the branches that app moves, the same as in LoopWorkspace's .github/update-forks
+  const RELEASES = 'main', REBUILD = 'monthly-rebuild'; // the branches that app moves, the same as in https://github.com/LoopKit/update-forks
   if (FIRST_TIME && location.hostname === 'developer.apple.com') return;
 
   // What the shortcut asked for and found on GitHub. The bookmark has none of this.
