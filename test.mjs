@@ -13,8 +13,7 @@ function page(mark) {
   const mock = async (url, o = {}) => {
     url = url.replace(location.origin, '');
     const m = o.method || 'GET', body = o.body && JSON.parse(o.body), p = url.replace(T, '');
-    if (url.startsWith('https://raw.githubusercontent.com/') && mode === 'blocked') throw new TypeError('Load failed');
-    if (url.startsWith('https://raw.githubusercontent.com/')) return reply(mode === 'noscript' ? 404 : 200, '');
+    if (!url.startsWith('/')) out.push('FAIL contacted ' + url);
     if (m !== 'GET') calls.push({ m, p, body });
     if (failOnce && p.includes(failOnce)) { failOnce = null; return reply(500, 'boom'); }
     if (url.startsWith('/iris/v1/')) return mode === 'nolookup' ? reply(403) : reply(200, { data: url.includes('/apps?') ? [{ id: '9', attributes: { bundleId: 'com.ABCDE12345.loopkit.Loop' } }] : ['9', '57', '12.1'].map(version => ({ attributes: { version } })) });
@@ -50,13 +49,13 @@ function page(mark) {
       ok('order', c.map(x => x.p.split('?')[0]).join() === '/onboard-target,/products/abc-0/workflows-v15/abc-1,/targets/abc-0/distribution-setup,/products/abc-0/next-build-number,/products/abc-0/workflows-v15/abc-1');
       ok('build then archive', c[1]?.body.actions[0].action_type === 'build' && c[4]?.body.actions[0].action_type === 'archive' && c[4].body.actions[0].archive_config.distribution_type === 'testFlightInternalOnly');
       ok('only starts by hand', [c[1], c[4]].every(x => Object.keys(x.body.start_conditions).join() === 'manual')); ok('no build until asked', !c.some(x => x.p.includes('/builds/')) && !buttons()[2].hidden); ok('next build number 58', /next_build_number=58$/.test(c[3]?.p)); ok('done', /Done\./.test(text()));
-      for (const [m, re] of [['noscript', /ci_post_clone/], ['noapp', /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
+      for (const [m, re] of [['noapp', /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
         await scenario(m); fill(); await click(0); ok(m, re.test(text()) && made().length === 0 && buttons()[1].hidden);
       }
       await scenario('exists'); fill(); await click(0);
       ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[2].hidden);
+      ok('links to the script in the fork', $().querySelector('a')?.href === 'https://github.com/me/LoopWorkspace/blob/main/ci_scripts/ci_post_clone.sh');
       await click(2); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[2].hidden);
-      await scenario('blocked'); fill(); await click(0); ok('goes on when GitHub is blocked', /can't look inside your fork/.test(text()) && $().querySelector('a')?.href === 'https://github.com/me/LoopWorkspace/blob/main/ci_scripts/ci_post_clone.sh' && /Nothing has been created/.test(text()) && !buttons()[1].hidden);
       await scenario('nolookup'); fill(); await click(0);
       ok('asks for the build number if the lookup fails', /Could not look up/.test(text()) && $().querySelectorAll('label')[3].style.display === 'block' && made().length === 0);
       fill(undefined, '80'); await click(0); await click(1); ok('uses the number entered', made().some(x => /next_build_number=81$/.test(x.p)) && /Done\./.test(text()));

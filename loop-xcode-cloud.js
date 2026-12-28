@@ -60,16 +60,6 @@
     if (!branch) throw new Error('Enter the branch to build.');
     const base = '/teams/' + need(team.id, 'team ID'), bundle = `com.${team.wwdr_team_id}.loopkit.Loop`;
 
-    const file = `${branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`;
-    const script = await request(`https://raw.githubusercontent.com/${repo}/${file}`, { credentials: 'omit' }, 15)
-      .catch(() => null);
-    if (script && !script.ok) throw new Error(`Found no ci_scripts/ci_post_clone.sh in ${repo}, branch ${branch}. Without it the build fails. Check the name, that the fork is public, and that it is up to date.`);
-    if (script) log('Build script: found in your fork');
-    else { // usual on the iPhone: Apple's page can't reach GitHub
-      log(`This page can't look inside your fork. Before you build, tap the link below. If GitHub shows a file, branch ${branch} is ready. If it says the page isn't found, sync your fork first, or the build will fail.`, '#8a5a00');
-      log('Check my fork', '#0a63c9', `https://github.com/${repo}/blob/${file}`);
-    }
-
     const app = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
     if (!app) throw new Error(`There is no app ${bundle} in App Store Connect yet. Create it first, as for the GitHub build.`);
     log(`App: ${need(app.name, 'app name')}`);
@@ -87,7 +77,7 @@
       const linked = items.find(p => p.bundle_id === bundle);
       if (linked) {
         if (!await api('GET', `${base}/products/${linked.id}/workflows-v15/${workflowID(linked.id)}`, undefined, true)) throw new Error('This app already has Xcode Cloud, set up some other way. Nothing was changed.');
-        return { ready: true, base, branch, product: linked.id };
+        return { ready: true, base, repo, branch, product: linked.id };
       }
       product = items.find(p => p.name === NAME && !p.app_id)?.id; // left by a run that stopped halfway
     }
@@ -146,7 +136,7 @@
     log(`Next build number: ${plan.nextBuild}`);
     await api('PUT', path, flow);
     log('Workflow: builds for TestFlight');
-    return { ready: true, base, branch, product };
+    return { ready: true, base, repo: plan.repo, branch, product };
   }
 
   if (location.hostname !== HOST) { alert(`Open ${HOST} and sign in first, then run this there.`); return; }
@@ -175,7 +165,12 @@
   let teams = [], plan = null, made = null, busy = false;
   const lock = on => { busy = on; for (const e of [team, repo, branch, last, checkButton, goButton, buildButton, close]) e.disabled = on; };
   const reset = () => { plan = null; goButton.hidden = buildButton.hidden = true; };
-  const offerBuild = ready => { plan = ready; buildButton.hidden = false; log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`); };
+  const offerBuild = ready => {
+    plan = ready; buildButton.hidden = false;
+    log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`);
+    // Apple's page can't read GitHub, so people look for themselves.
+    log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
+  };
   for (const e of [team, repo, branch, last]) e.addEventListener('input', reset);
   const run = async work => {
     if (busy) return; lock(true); output.replaceChildren();
