@@ -5,6 +5,9 @@
   const HOST = 'appstoreconnect.apple.com';
   const NAME = 'Loop', CONTAINER = 'LoopWorkspace.xcworkspace', SCHEME = 'LoopWorkspace', MIN_IOS = '17.6';
 
+  // What the shortcut asked for and found on GitHub. The bookmark has none of this.
+  const given = typeof SHORTCUT === 'undefined' ? {} : SHORTCUT;
+
   // App Store Connect's pages replace window.fetch, and theirs fails or hangs on some of these requests. An empty frame has the browser's own.
   let frame;
   const request = (url, options, seconds = 30) => {
@@ -60,6 +63,11 @@
     if (!branch) throw new Error('Enter the branch to build.');
     const base = '/teams/' + need(team.id, 'team ID'), bundle = `com.${team.wwdr_team_id}.loopkit.Loop`;
 
+    const asked = repo === `${given.name}/LoopWorkspace` && branch === given.branch; // the fields may have been changed since
+    if (asked && given.script === 'Not Found') throw new Error(`GitHub has no build script in ${repo}, branch ${branch}, so a build would fail. Make sure the username and branch are right. If they are, sync your fork. Then close this form and run the shortcut again.`);
+    const hasScript = asked && given.script.startsWith('#!');
+    if (hasScript) log('Build script: found in your fork');
+
     const app = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
     if (!app) throw new Error(`There is no app ${bundle} in App Store Connect yet. Create it first, as for the GitHub build.`);
     log(`App: ${need(app.name, 'app name')}`);
@@ -77,7 +85,7 @@
       const linked = items.find(p => p.bundle_id === bundle);
       if (linked) {
         if (!await api('GET', `${base}/products/${linked.id}/workflows-v15/${workflowID(linked.id)}`, undefined, true)) throw new Error('This app already has Xcode Cloud, set up some other way. Nothing was changed.');
-        return { ready: true, base, repo, branch, product: linked.id };
+        return { ready: true, base, repo, branch, hasScript, product: linked.id };
       }
       product = items.find(p => p.name === NAME && !p.app_id)?.id; // left by a run that stopped halfway
     }
@@ -94,7 +102,7 @@
     const { issues } = await api('POST', `${base}/onboarding-preflight-v2`, { git_remote_url: git });
     if (need(issues, 'list of issues').length) throw new Error('Apple refuses the setup: ' + JSON.stringify(issues));
     log('GitHub: connected');
-    return { base, repo, bundle, app, product, handle, branch, nextBuild: highest + 1 };
+    return { base, repo, bundle, app, product, handle, branch, hasScript, nextBuild: highest + 1 };
   }
 
   const uuid = () => { // crypto.randomUUID is missing in older browsers
@@ -136,7 +144,7 @@
     log(`Next build number: ${plan.nextBuild}`);
     await api('PUT', path, flow);
     log('Workflow: builds for TestFlight');
-    return { ready: true, base, repo: plan.repo, branch, product };
+    return { ready: true, base, repo: plan.repo, branch, hasScript: plan.hasScript, product };
   }
 
   if (location.hostname !== HOST) { alert(`Open ${HOST} and sign in first, then run this there.`); return; }
@@ -147,7 +155,7 @@
   const BUTTON = 'font:600 16px system-ui;padding:12px 18px;margin:0 8px 8px 0;border:0;border-radius:8px;background:#0a63c9;color:#fff';
   const field = (label, input) => el('label', 'display:block;font:14px system-ui', {}, label, input);
   const team = el('select', FIELD), plain = { autocapitalize: 'none', autocomplete: 'off', spellcheck: false };
-  const repo = el('input', FIELD, { ...plain, placeholder: 'yourname' }), branch = el('input', FIELD, { ...plain, value: 'main' });
+  const repo = el('input', FIELD, { ...plain, placeholder: 'yourname', value: given.name || '' }), branch = el('input', FIELD, { ...plain, value: given.branch || 'main' });
   const last = el('input', FIELD, { inputMode: 'numeric', placeholder: 'for example 57' });
   const lastField = field('Highest build number in TestFlight', last); lastField.style.display = 'none'; // shown only if the lookup fails
   const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
@@ -168,8 +176,8 @@
   const offerBuild = ready => {
     plan = ready; buildButton.hidden = false;
     log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`);
-    // Apple's page can't read GitHub, so people look for themselves.
-    log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
+    // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
+    if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
   };
   for (const e of [team, repo, branch, last]) e.addEventListener('input', reset);
   const run = async work => {

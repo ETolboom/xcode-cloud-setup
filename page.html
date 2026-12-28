@@ -27,14 +27,13 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 <p><b>This is still in testing.</b> Before you start:</p>
 <ul>
 <li>In TestFlight, open Loop and turn off <b>Automatic Updates</b>, so you choose when to install.</li>
-<li>Write down your therapy settings. On the one phone we've tried, Loop kept its settings and devices. We haven't tried going back to an older version.</li>
 <li>Have another way to manage your diabetes ready before you install.</li>
 </ul>
 
 <section>
 <h2>1. Update your copy of Loop</h2>
 <p>On GitHub, open your LoopWorkspace fork. Tap <b>Sync fork</b>, then <b>Update branch</b>.</p>
-<p>This updates <b>main</b>, the released version of Loop. If you already use the development version, switch to the <b>dev</b> branch first. Stay with the version you use now: going from <b>dev</b> to <b>main</b> would put an older Loop on your phone. If you have no <b>dev</b> branch, open the list of branches and tap <b>New branch</b>. Name it <b>dev</b>, and choose <b>LoopKit/LoopWorkspace</b> and <b>dev</b> as the source.</p>
+<p>This updates <b>main</b>, the released version of Loop. To build the development version instead, switch to the <b>dev</b> branch first. If you have no <b>dev</b> branch, open the list of branches and tap <b>New branch</b>. Name it <b>dev</b>, and choose <b>LoopKit/LoopWorkspace</b> and <b>dev</b> as the source.</p>
 </section>
 
 <section>
@@ -59,8 +58,9 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 <ol>
 <li>Tap the menu button beside the address, then <b>Share</b>. On older iPhones, <b>Share</b> is at the bottom of the screen.</li>
 <li>Tap <b>View More</b> if you see it, scroll to the bottom, and tap <b>Set Up Loop Builds</b>. If it isn't there, go back to step 2: the shortcut hasn't been added yet.</li>
-<li>iPhone asks whether to give the shortcut access to <b>apple.com</b>. The warning is the same for every shortcut like this. Tap <b>Allow</b>.</li>
-<li>Enter your GitHub username, leave the branch as <b>main</b> unless you use the development version (<b>dev</b>), and tap <b>Check</b>. This changes nothing.</li>
+<li>Enter your GitHub username, then choose <b>main</b> (the released version) or <b>dev</b> (the development version).</li>
+<li>iPhone asks whether the shortcut can connect to <b>api.github.com</b>, where it looks for your fork, and then to <b>apple.com</b>, where it opens the form. The warnings are the same for every shortcut like this. Tap <b>Allow</b> each time.</li>
+<li>In the form, tap <b>Check</b>. This changes nothing. If it says your fork has no build script, sync your fork as in step 1, then run the shortcut again.</li>
 <li>If it shows <b>Connect GitHub</b>, tap that and allow your LoopWorkspace fork only. When it says it's connected, use Safari's tabs button to go back to the form and tap <b>Check</b> again.</li>
 <li>Tap <b>Set up Xcode Cloud</b> and wait for <b>Done</b>.</li>
 </ol>
@@ -68,8 +68,7 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 
 <section>
 <h2>5. Start your first build</h2>
-<p>In the same form, tap <b>Start a build</b>. If you're not sure you synced your fork in step 1, tap the link in the form first: GitHub should show a file. If it says the page isn't found, sync your fork before you build.</p>
-<p>After 15 to 30 minutes, Loop appears in TestFlight. Install it from there when you're ready.</p>
+<p>In the same form, tap <b>Start a build</b>. After 15 to 30 minutes, Loop appears in TestFlight. Install it from there when you're ready.</p>
 <p>To build again later, sync your fork, run the shortcut the same way, tap <b>Check</b>, then <b>Start a build</b>. Builds never start by themselves, and each one expires after 90 days, so build again before then.</p>
 <p>Then turn off your GitHub build, which can run by itself on Sundays. In your fork, open <b>Actions</b>, then <b>4. Build Loop</b>, tap the <b>…</b> menu, and choose <b>Disable workflow</b>. If you build both ways, both could use the same build number, and TestFlight would refuse the second one.</p>
 </section>
@@ -87,7 +86,7 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 </details>
 <details>
 <summary>Is this safe?</summary>
-<p>The shortcut runs only on App Store Connect, in your own browser. It never sees your password, and it sends nothing to us. It uses calls Apple hasn't published, so Apple could change them and it could stop working.</p>
+<p>The shortcut asks GitHub whether your fork is ready, then works only on App Store Connect, in your own browser. It never sees your password, and it sends nothing to us. It uses calls Apple hasn't published, so Apple could change them and it could stop working.</p>
 </details>
 <script>
 document.getElementById('copy').onclick = async e => {
