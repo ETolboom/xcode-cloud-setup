@@ -60,10 +60,15 @@
     if (!branch) throw new Error('Enter the branch to build.');
     const base = '/teams/' + need(team.id, 'team ID'), bundle = `com.${team.wwdr_team_id}.loopkit.Loop`;
 
-    const script = await request(`https://raw.githubusercontent.com/${repo}/${branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`, { credentials: 'omit' }, 15)
+    const file = `${branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`;
+    const script = await request(`https://raw.githubusercontent.com/${repo}/${file}`, { credentials: 'omit' }, 15)
       .catch(() => null);
     if (script && !script.ok) throw new Error(`Found no ci_scripts/ci_post_clone.sh in ${repo}, branch ${branch}. Without it the build fails. Check the name, that the fork is public, and that it is up to date.`);
-    log(script ? 'Build script: found in your fork' : 'Build script: could not be checked. Make sure your fork is up to date.', script ? undefined : '#8a5a00');
+    if (script) log('Build script: found in your fork');
+    else { // usual on the iPhone: Apple's page can't reach GitHub
+      log(`This page can't look inside your fork. Before you build, tap the link below. If GitHub shows a file, branch ${branch} is ready. If it says the page isn't found, sync your fork first, or the build will fail.`, '#8a5a00');
+      log('Check my fork', '#0a63c9', `https://github.com/${repo}/blob/${file}`);
+    }
 
     const app = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
     if (!app) throw new Error(`There is no app ${bundle} in App Store Connect yet. Create it first, as for the GitHub build.`);
@@ -166,7 +171,7 @@
   document.body.append(panel);
   frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
 
-  const log = (text, color = '#111') => output.append(el('div', `color:${color}`, { textContent: text }));
+  const log = (text, color = '#111', href) => output.append(el('div', `color:${color}`, {}, href ? el('a', 'font-weight:600;color:inherit', { href, target: '_blank', rel: 'noopener', textContent: text }) : text));
   let teams = [], plan = null, made = null, busy = false;
   const lock = on => { busy = on; for (const e of [team, repo, branch, last, checkButton, goButton, buildButton, close]) e.disabled = on; };
   const reset = () => { plan = null; goButton.hidden = buildButton.hidden = true; };

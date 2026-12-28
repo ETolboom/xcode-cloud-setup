@@ -56,7 +56,7 @@ function page(mark) {
       await scenario('exists'); fill(); await click(0);
       ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[2].hidden);
       await click(2); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[2].hidden);
-      await scenario('blocked'); fill(); await click(0); ok('goes on when GitHub is blocked', /could not be checked/.test(text()) && /Nothing has been created/.test(text()) && !buttons()[1].hidden);
+      await scenario('blocked'); fill(); await click(0); ok('goes on when GitHub is blocked', /can't look inside your fork/.test(text()) && $().querySelector('a')?.href === 'https://github.com/me/LoopWorkspace/blob/main/ci_scripts/ci_post_clone.sh' && /Nothing has been created/.test(text()) && !buttons()[1].hidden);
       await scenario('nolookup'); fill(); await click(0);
       ok('asks for the build number if the lookup fails', /Could not look up/.test(text()) && $().querySelectorAll('label')[3].style.display === 'block' && made().length === 0);
       fill(undefined, '80'); await click(0); await click(1); ok('uses the number entered', made().some(x => /next_build_number=81$/.test(x.p)) && /Done\./.test(text()));
