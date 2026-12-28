@@ -52,7 +52,7 @@
     } catch { return null; }
   }
 
-  // The website's own calls for TestFlight. Not yet confirmed on a real account, so callers explain how to do it by hand if one fails.
+  // The website's own calls for TestFlight. Callers explain how to do it by hand if one fails.
   async function website(method, path, body) {
     const response = await request(path, { method, credentials: 'same-origin', body: body && JSON.stringify(body), headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
     const text = await response.text();
@@ -71,6 +71,30 @@
     return { id: groups[0]?.id, used: false };
   };
 
+  // The groups that should get every build: the ones set to, or the only one there is. Never a choice between several.
+  const groupsForBuilds = async app => {
+    const groups = (await website('GET', `/iris/v1/betaGroups?filter[app]=${encodeURIComponent(app)}&limit=50`)).data.filter(g => g.attributes.isInternalGroup);
+    const every = groups.filter(g => g.attributes.hasAccessToAllBuilds);
+    return (every.length ? every : groups.length === 1 ? groups : []).map(g => g.id);
+  };
+
+  // TestFlight's "automatic distribution" skips builds from Xcode Cloud, so the workflow itself must send them to the groups.
+  // Returns whether anything was missing. Changes the workflow only if `save` is true, and keeps everything else in it.
+  async function sendToGroups({ base, product, app }, save, extra = []) {
+    const groups = [...new Set([...await groupsForBuilds(app), ...extra])];
+    if (!groups.length) throw new Error('there is no TestFlight group to choose');
+    const path = `${base}/products/${product}/workflows-v15/${workflowID(product)}`, content = need((await api('GET', path))?.content, 'workflow');
+    const archive = need(content.actions?.find(a => a.action_type === 'archive')?.id, 'archive step'), posts = need(content.post_actions, 'list of steps after a build');
+    const mine = posts.find(a => a.type === 'testFlight_internal' && a.deployment_config?.archive_action_id === archive);
+    const ids = mine?.deployment_config.testflight_deployment_ids, has = ids?.beta_group_ids || [];
+    if (groups.every(g => has.includes(g))) return false;
+    if (!save) return true;
+    const post = { ...(mine || { id: uuid(), name: 'TestFlight Internal Testing - iOS', type: 'testFlight_internal' }),
+      deployment_config: { ...mine?.deployment_config, archive_action_id: archive, testflight_deployment_ids: { beta_tester_ids: [], ...ids, beta_group_ids: [...new Set([...has, ...groups])] } } };
+    await api('PUT', path, { ...content, post_actions: mine ? posts.map(a => a === mine ? post : a) : [...posts, post] });
+    return true;
+  }
+
   // Puts the signed-in person in a TestFlight group that gets every build. The address stays between this page and Apple.
   async function addMe(app, log) {
     const people = (await website('GET', '/iris/v1/users?limit=200')).data.map(({ attributes: a }) => ({ email: [a.email, a.username].find(x => /@/.test(x || '')), firstName: a.firstName, lastName: a.lastName })).filter(p => p.email);
@@ -85,6 +109,7 @@
     }
     await website('POST', '/iris/v1/betaTesters', { data: { type: 'betaTesters', attributes: mine[0], relationships: { betaGroups: { data: [{ type: 'betaGroups', id }] } } } });
     log('TestFlight: you are in the group');
+    return id;
   }
 
   // What App Store Connect's own New App button does. Linking the workflow to an app that does not exist fails with "Cannot register the product".
@@ -233,27 +258,38 @@
   const company = el('input', FIELD, { ...plain }), companyField = field('Company name. Apple asks for one with your first app. Your own name is fine.', company); companyField.style.display = 'none'; // shown only if Apple asks
   const testerButton = el('button', BUTTON, { textContent: 'Add me to TestFlight', hidden: true });
   const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
+  const groupButton = el('button', BUTTON, { textContent: 'Send builds to my TestFlight group', hidden: true });
   const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
   const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
     el('div', 'max-width:520px;margin:0 auto', {},
       el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for {{name}}' }),
       el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
       field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField, nameField, companyField,
-      checkButton, goButton, testerButton, buildButton, close, output));
+      checkButton, goButton, testerButton, buildButton, groupButton, close, output));
   document.body.append(panel);
   frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
 
   const log = (text, color = '#111', href) => output.append(el('div', `color:${color}`, {}, href ? el('a', 'font-weight:600;color:inherit', { href, target: '_blank', rel: 'noopener', textContent: text }) : text));
   let teams = [], plan = null, made = null, busy = false;
-  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, close]) e.disabled = on; };
-  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = true; };
+  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, groupButton, close]) e.disabled = on; };
+  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = groupButton.hidden = true; };
   const BY_HAND = 'Add yourself by hand: close this form, open your app, choose TestFlight, then tap + next to Internal Testing.';
-  const offerBuild = async ready => {
+  const GROUP_BY_HAND = 'After each build, open your app in App Store Connect, choose TestFlight, open your group under Internal Testing, and add the build there.';
+  const connectGroups = async (ready, extra) => { await sendToGroups(ready, true, extra); log('TestFlight: your group gets every build', '#1a7f37'); };
+  // `save` is true only when the person asked for a change. Check just says what is missing.
+  const offerBuild = async (ready, save) => {
     plan = ready;
-    if (FIRST_TIME) try {
+    let empty = false;
+    try {
       ready.app = await appID(ready.bundle);
-      if (!(await findGroup(ready.app)).used) { testerButton.hidden = false; log('Nobody is in TestFlight for this app yet. Add yourself first, so you get the build.'); }
+      empty = FIRST_TIME && !(await findGroup(ready.app)).used;
+      if (empty) { testerButton.hidden = false; log('Nobody is in TestFlight for this app yet. Add yourself first, so you get the build.'); }
     } catch (error) { log(`Could not look at TestFlight (${error.message}). If you have no group there yet: ${BY_HAND}`); }
+    if (ready.app && !empty) try {
+      if (save) await connectGroups(ready);
+      else if (await sendToGroups(ready, false)) { groupButton.hidden = false; log('Your builds do not go to your TestFlight group by themselves yet. Tap "Send builds to my TestFlight group" first.', '#b00020'); }
+      else log('TestFlight: your group gets every build');
+    } catch (error) { log(`Could not send builds to your TestFlight group (${error.message}). ${GROUP_BY_HAND}`, '#b00020'); }
     buildButton.hidden = false;
     log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`);
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
@@ -282,11 +318,19 @@
   goButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current) return;
     const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
-    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready);
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true);
   });
   testerButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.app) return;
-    try { await addMe(current.app, log); } catch (error) { log(`Apple refused that (${error.message}). ${BY_HAND}`, '#b00020'); }
+    let group;
+    try { group = await addMe(current.app, log); } catch (error) { log(`Apple refused that (${error.message}). ${BY_HAND}`, '#b00020'); }
+    if (group) try { await connectGroups(current, [group]); } catch (error) { log(`Could not send builds to your TestFlight group (${error.message}). ${GROUP_BY_HAND}`, '#b00020'); }
+    plan = current; buildButton.hidden = false;
+  });
+  groupButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current?.app) return;
+    try { await connectGroups(current); log('This works for new builds. Start one below, or add the build you already have by hand.'); }
+    catch (error) { log(`Apple refused that (${error.message}). ${GROUP_BY_HAND}`, '#b00020'); }
     plan = current; buildButton.hidden = false;
   });
   buildButton.onclick = () => run(async () => {

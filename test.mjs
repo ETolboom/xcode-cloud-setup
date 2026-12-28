@@ -18,7 +18,7 @@ const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.me
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, groups = null;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -34,7 +34,7 @@ function page(mark, app) {
     if (url.startsWith('/iris/v1/users')) return reply(200, { data: [person('someone@example.com', 'A'), ...(mode === 'team' ? [person('other-someone@example.com', 'C')] : [])] });
     if (url === '/users/current/setup') return reply(200, { data: { email: 'Someone@example.com' } });
     if (url.includes('/betaTesters?')) return reply(200, { data: tester ? [{}] : [] });
-    if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: group ? [{ id: 'g1', attributes: { isInternalGroup: true } }] : [{ attributes: { isInternalGroup: false } }] });
+    if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: groups || group ? groups || [{ id: 'g1', attributes: { isInternalGroup: true, hasAccessToAllBuilds: true } }] : [{ attributes: { isInternalGroup: false } }] });
     if (url === '/iris/v1/betaGroups') { group = true; return reply(201, { data: { id: 'g1' } }); }
     if (url === '/iris/v1/betaTesters') { if (mode === 'notester') return reply(409, 'no'); tester = true; return reply(201, { data: {} }); }
     if (url === '/iris/v1/apps') {
@@ -55,7 +55,7 @@ function page(mark, app) {
     if (p === '/onboard-target') { product = {}; return reply(200, { onboard_result: { target_id: 'abc-0' } }); }
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
     if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
-    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { actions: [{ action_type: 'build' }] } : flow);
+    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { content: { actions: [{ action_type: 'build' }] } } : { id: 'w', metadata: {}, content: flow });
     if (m === 'PUT' && p.includes('/workflows-v15/')) { flow = body; return reply(200); }
     if (p.includes('/next-build-number') && !(Number(p.split('=')[1]) > 1)) return reply(400, { message: 'The build number must be greater than 1.' });
     if (p.endsWith('/distribution-setup') && ['noapp', 'company'].includes(mode) && !appMade) return reply(409, { message: 'Cannot register the product' });
@@ -69,7 +69,10 @@ function page(mark, app) {
   const click = async i => { buttons()[i].click(); await wait(250); };
   const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
   const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
-  const scenario = async m => { mode = m; calls.length = 0; product = null; group = appMade = tester = false; flow = {}; failOnce = null; $()?.remove(); await open(); };
+  // A workflow made before the form connected TestFlight groups, with settings the form does not know.
+  const old = () => ({ name: 'TestFlight', actions: [{ id: 'a1', action_type: 'archive' }], post_actions: [], start_conditions: { manual: {} }, environment_variables: [{ id: 'v' }], future: { x: 1 } });
+  const G = (id, all = true, inside = true) => ({ id, attributes: { isInternalGroup: inside, hasAccessToAllBuilds: all } }), sent = () => flow.post_actions?.[0]?.deployment_config?.testflight_deployment_ids?.beta_group_ids?.join();
+  const scenario = async m => { mode = m; calls.length = 0; product = null; group = appMade = tester = false; groups = null; flow = m === 'exists' ? old() : {}; failOnce = null; $()?.remove(); await open(); };
   (async () => {
     try {
       await scenario('ok'); fill(); await click(0);
@@ -92,6 +95,18 @@ function page(mark, app) {
       ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[3].hidden);
       ok('links to the script in the fork', $().querySelector('a')?.href === `https://github.com/me/${app.fork}/blob/main/ci_scripts/ci_post_clone.sh`);
       await click(3); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[3].hidden);
+      const look = async g => { await scenario('exists'); tester = true; groups = g; fill(); await click(0); };
+      await look([G('g1'), G('out', false, false), G('few', false)]); ok('check says the group is missing, changes nothing', /do not go to your TestFlight group/.test(text()) && made().length === 0 && !buttons()[4].hidden);
+      await click(4); const { post_actions: [post, ...more], ...rest } = flow, { post_actions, ...was } = old();
+      ok('sends builds to the group that gets every build', made().length === 1 && !more.length && sent() === 'g1' && post.type === 'testFlight_internal' && post.deployment_config.archive_action_id === 'a1' && /^[0-9a-f-]{36}$/.test(post.id) && Array.isArray(post.deployment_config.testflight_deployment_ids.beta_tester_ids));
+      ok('keeps the rest of the workflow', JSON.stringify(rest) === JSON.stringify(was)); ok('then offers a build', !buttons()[3].hidden && buttons()[4].hidden);
+      calls.length = 0; await click(0); ok('a connected group needs nothing', /your group gets every build/.test(text()) && buttons()[4].hidden && made().length === 0);
+      groups.push(G('g2')); flow.post_actions.unshift({ id: 'n', type: 'notify' }); flow.post_actions[1].deployment_config.testflight_deployment_ids.beta_tester_ids = ['t']; await click(0); await click(4);
+      const both = flow.post_actions[1].deployment_config.testflight_deployment_ids; ok('adds a group, keeps the others', flow.post_actions.length === 2 && flow.post_actions[0].id === 'n' && both.beta_group_ids.join() === 'g1,g2' && both.beta_tester_ids.join() === 't');
+      await look([G('only', false)]); await click(4); ok('uses the only group', sent() === 'only');
+      await look([G('a', false), G('b', false)]); ok('never picks between groups', /add the build there/.test(text()) && buttons()[4].hidden && made().length === 0 && !buttons()[3].hidden);
+      await look([G('g1')]); failOnce = 'workflows-v15'; await click(4); ok('explains adding a build by hand', /HTTP 500/.test(text()) && /add the build there/.test(text()) && !flow.post_actions.length && !buttons()[3].hidden);
+      await scenario('ok'); tester = true; groups = [G('g1')]; fill(); await click(0); await click(1); ok('a new setup connects the group', /your group gets every build/.test(text()) && sent() === 'g1' && flow.actions[0].id === flow.post_actions[0].deployment_config.archive_action_id);
       await scenario('halfway'); fill(); await click(0); ok('notices a half-finished setup', /stopped halfway/.test(text()) && made().length === 0 && !buttons()[1].hidden && buttons()[3].hidden);
       await click(1); ok('finishes it without linking again', /Done\./.test(text()) && flow.actions[0].action_type === 'archive' && !made().some(x => /onboard-target|distribution-setup|builds/.test(x.p)));
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {
@@ -121,7 +136,7 @@ function page(mark, app) {
         await click(1); const d = made().find(x => x.p.endsWith('/distribution-setup'))?.body;
         ok('creates the app', d?.app_name === app.name + ' ABCDE12345' && d.bundle_id === app.bundle && d.sku && d.primary_locale === 'en-US' && made()[0].p === '/iris/v1/apps' && made()[0].body.data.attributes.bundleId === app.bundle && /App: created/.test(text()) && !made().some(x => /next_build_number/.test(x.p)) && flow.actions[0].action_type === 'archive' && /Done\./.test(text()));
         ok('offers TestFlight, does not do it', !buttons()[2].hidden && !buttons()[3].hidden && group().length === 0);
-        await click(2); ok('adds only this person', group().length === 2 && group()[0].body.data.attributes.isInternalGroup && group()[0].body.data.relationships.app.data.id === '9' && group()[1].body.data.attributes.email === 'someone@example.com' && /you are in the group/.test(text()) && !buttons()[3].hidden && buttons()[2].hidden);
+        await click(2); ok('and connects the new group', sent() === 'g1'); ok('adds only this person', group().length === 2 && group()[0].body.data.attributes.isInternalGroup && group()[0].body.data.relationships.app.data.id === '9' && group()[1].body.data.attributes.email === 'someone@example.com' && /you are in the group/.test(text()) && !buttons()[3].hidden && buttons()[2].hidden);
         await click(0); ok('group is offered once', buttons()[2].hidden && !buttons()[3].hidden);
         await scenario('noapp'); fill(); await click(0); await click(0); unlisted = 1; await click(1); await wait(3500); ok('waits for Apple to list the app', /App: created/.test(text()) && /Done\./.test(text()) && made().filter(x => x.p === '/iris/v1/apps').length === 1); unlisted = 0;
         await scenario('noapp'); fill(); await click(0); name('Taken'); await click(0); await click(1); ok('name taken', /name is already being used/.test(text()) && !made().some(x => x.p === '/onboard-target'));
