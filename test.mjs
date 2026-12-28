@@ -18,7 +18,7 @@ const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.me
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -46,6 +46,7 @@ function page(mark, app) {
     if (url.startsWith('/iris/v1/')) return mode === 'nolookup' ? reply(403) : reply(200, { data: url.includes('/apps?') ? [{ id: '9', attributes: { bundleId: app.bundle } }] : ['9', '57', '12.1'].map(version => ({ attributes: { version } })) });
     if (mode === 'signedout') return reply(401);
     if (url === '/ci/api/teams-v2') return reply(200, [{ id: 't1', name: 'Test', wwdr_team_id: 'ABCDE12345', links: { scm_setup_link: 'https://example.com/connect' } }]);
+    if (p.startsWith('/apps/find') && appMade && unlisted-- > 0) return reply(404);
     if (p.startsWith('/apps/find')) return ['noapp', 'company'].includes(mode) && !appMade ? reply(404) : reply(200, { name: app.name + ' ABC', primary_locale: 'en-US', sku: 'S' });
     if (p.startsWith('/products-v5')) return reply(200, { items: ['exists', 'otherflow', 'halfway'].includes(mode) || product?.linked ? [{ id: 'p9', name: app.name, app_id: '1', bundle_id: app.bundle }] : product ? [{ id: 'abc-0', name: app.name }] : [] });
     if (p === '/setup-flow/scm-repositories') return reply(200, ['noconnect', 'nolink'].includes(mode) ? [] : [{ repo_handle: { h: 1 } }]);
@@ -122,6 +123,7 @@ function page(mark, app) {
         ok('offers TestFlight, does not do it', !buttons()[2].hidden && !buttons()[3].hidden && group().length === 0);
         await click(2); ok('adds only this person', group().length === 2 && group()[0].body.data.attributes.isInternalGroup && group()[0].body.data.relationships.app.data.id === '9' && group()[1].body.data.attributes.email === 'someone@example.com' && /you are in the group/.test(text()) && !buttons()[3].hidden && buttons()[2].hidden);
         await click(0); ok('group is offered once', buttons()[2].hidden && !buttons()[3].hidden);
+        await scenario('noapp'); fill(); await click(0); await click(0); unlisted = 1; await click(1); await wait(3500); ok('waits for Apple to list the app', /App: created/.test(text()) && /Done\./.test(text()) && made().filter(x => x.p === '/iris/v1/apps').length === 1); unlisted = 0;
         await scenario('noapp'); fill(); await click(0); name('Taken'); await click(0); await click(1); ok('name taken', /name is already being used/.test(text()) && !made().some(x => x.p === '/onboard-target'));
         name('Free'); await click(0); await click(1); ok('another name continues', /Done\./.test(text()) && made().filter(x => x.p === '/onboard-target').length === 1);
         await scenario('company'); fill(); await click(0); await click(0); await click(1);
