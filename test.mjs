@@ -14,7 +14,9 @@ const developer = {
   identifiers: { mark: 'new', name: 'Loop', main: 'com.ABCDE12345.loopkit.Loop', group: 'group.com.ABCDE12345.loopkit.LoopGroup', needs: 'the App Group, Time Sensitive Notifications', caps: { '': 'APP_GROUPS,HEALTHKIT,NFC_TAG_READING,PUSH_NOTIFICATIONS,SIRIKIT,USERNOTIFICATIONS_TIMESENSITIVE', '.Loop-Intent-Extension': 'APP_GROUPS', '.statuswidget': 'APP_GROUPS', '.LoopWidgetExtension': 'APP_GROUPS', '.LoopWatch': '', '.LoopWatch.watchkitextension': 'HEALTHKIT,SIRIKIT' } },
   'follow-identifiers': { mark: 'follow', name: 'LoopFollow', main: 'com.ABCDE12345.LoopFollow', group: 'group.com.ABCDE12345.LoopFollow', needs: 'the App Group', caps: { '': 'APP_GROUPS,PUSH_NOTIFICATIONS', '.LoopFollowLAExtension': 'APP_GROUPS', '.LoopFollowNotificationService': 'APP_GROUPS', '.watchkitapp': 'APP_GROUPS', '.watchkitapp.widgets': 'APP_GROUPS' } },
 };
-const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
+// The Loop page again, with automatic updates offered, which the published pages do not do until LoopKit runs the app.
+expected.updates = { ...expected.loop, updates: true };
+const bookmark = key => (key === 'updates' ? readFileSync(new URL('bookmarklet-loop.txt', import.meta.url), 'utf8').replace(encodeURIComponent("UPDATES_APP = ''"), encodeURIComponent("UPDATES_APP = 'test-app'")) : readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8')).replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
@@ -107,6 +109,21 @@ function page(mark, app) {
       await look([G('a', false), G('b', false)]); ok('never picks between groups', /add the build there/.test(text()) && buttons()[4].hidden && made().length === 0 && !buttons()[3].hidden);
       await look([G('g1')]); failOnce = 'workflows-v15'; await click(4); ok('explains adding a build by hand', /HTTP 500/.test(text()) && /add the build there/.test(text()) && !flow.post_actions.length && !buttons()[3].hidden);
       await scenario('ok'); tester = true; groups = [G('g1')]; fill(); await click(0); await click(1); ok('a new setup connects the group', /your group gets every build/.test(text()) && sent() === 'g1' && flow.actions[0].id === flow.post_actions[0].deployment_config.archive_action_id);
+      await scenario('exists'); tester = true; groups = [G('g1')]; fill(); await click(0);
+      if (!app.updates) ok('does not offer automatic updates', buttons()[5].hidden && !/Automatic updates:/.test(text()));
+      else {
+        const start = () => JSON.stringify(flow.start_conditions), starts = () => flow.start_conditions.branch?.source.patterns.map(p => p.pattern + p.is_prefix).join(), before = JSON.stringify(flow);
+        ok('offers automatic updates, changes nothing', /Automatic updates: off/.test(text()) && !buttons()[5].hidden && made().length === 0);
+        await click(5); const { start_conditions, ...rest } = flow, { start_conditions: s0, ...was } = old();
+        ok('builds releases and monthly rebuilds only', starts() === 'mainfalse,monthly-rebuildfalse' && flow.start_conditions.branch.source.is_all_match === false);
+        ok('keeps the rest', 'manual' in flow.start_conditions && JSON.stringify(rest) === JSON.stringify(was) && made().length === 1);
+        ok('links to the update app', $().querySelector('a')?.href === 'https://github.com/apps/test-app/installations/new' && /Automatic Updates off/.test(text()));
+        await click(0); ok('sees that they are on', /Automatic updates: on/.test(text()) && /Turn off/.test(buttons()[5].textContent));
+        await click(5); ok('turns them off again', JSON.stringify(flow) === before);
+        flow.start_conditions.branch = { source: { is_all_match: false, patterns: [{ pattern: 'mine' }] } }; const own = start(); await click(0); await click(5); ok("leaves someone's own trigger alone", /did not set up/.test(text()) && start() === own);
+        const f = $().querySelectorAll('input'); f[1].value = 'dev'; f[1].dispatchEvent(new Event('input')); await click(0); ok('not offered for dev', buttons()[5].hidden && !/Automatic updates:/.test(text()));
+        await scenario('ok'); fill(); await click(0); await click(1); ok('a new setup leaves them off, and offers them', /Done\./.test(text()) && !flow.start_conditions.branch && !buttons()[5].hidden);
+      }
       await scenario('halfway'); fill(); await click(0); ok('notices a half-finished setup', /stopped halfway/.test(text()) && made().length === 0 && !buttons()[1].hidden && buttons()[3].hidden);
       await click(1); ok('finishes it without linking again', /Done\./.test(text()) && flow.actions[0].action_type === 'archive' && !made().some(x => /onboard-target|distribution-setup|builds/.test(x.p)));
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {

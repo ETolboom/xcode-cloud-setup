@@ -1,6 +1,7 @@
 // What differs between the apps. form.js, page.html and shortcut.py are shared; {{name}} in them becomes the value here.
 export const apps = {
   loop: {
+    updatesApp: '', // the GitHub App's name in its web address, once LoopKit runs it
     folder: '', firstTime: 'false', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
     container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', bundle: 'com.${team.wwdr_team_id}.loopkit.Loop',
     variables: '[]',
@@ -13,7 +14,7 @@ export const apps = {
     otherApp: 'Do you use Trio? See <a href="trio/">Build Trio with Xcode Cloud</a>.',
   },
   trio: {
-    folder: 'trio/', firstTime: 'false', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
+    folder: 'trio/', updatesApp: '', firstTime: 'false', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
     container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', bundle: 'org.nightscout.${team.wwdr_team_id}.trio',
     variables: '[]',
     noScript: 'Trio may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',
@@ -52,7 +53,7 @@ apps.new = {
 };
 // LoopFollow, for new and existing builders alike: only what is missing is added. Its build script is in loopandlearn/LoopFollow#898.
 apps.follow = {
-  folder: 'loopfollow/', page: 'page-new.html', shortcut: 'Set Up New LoopFollow', firstTime: 'true', name: 'LoopFollow', fork: 'LoopFollow', upstream: 'loopandlearn/LoopFollow',
+  folder: 'loopfollow/', updatesApp: '', page: 'page-new.html', shortcut: 'Set Up New LoopFollow', firstTime: 'true', name: 'LoopFollow', fork: 'LoopFollow', upstream: 'loopandlearn/LoopFollow',
   container: 'LoopFollow.xcworkspace', scheme: 'LoopFollow', minIOS: '18.0', bundle: 'com.${team.wwdr_team_id}.LoopFollow', variables: '[]',
   noScript: 'For now only the dev branch of LoopFollow has one. Make sure the username is right and the branch is dev, and sync your fork.',
   buildTime: 'When it finishes, it appears in TestFlight.', pageBuildTime: 'When the build finishes, LoopFollow appears there.',

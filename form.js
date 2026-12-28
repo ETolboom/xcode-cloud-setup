@@ -5,6 +5,8 @@
   const HOST = 'appstoreconnect.apple.com';
   const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
   const FIRST_TIME = {{firstTime}}; // may create the app and a TestFlight group; identifiers.js has done the part before it
+  const UPDATES_APP = '{{updatesApp}}'; // the GitHub App that syncs forks. Empty: automatic updates are not offered
+  const RELEASES = 'main', REBUILD = 'monthly-rebuild'; // the branches that app moves, the same as in LoopWorkspace's .github/update-forks
   if (FIRST_TIME && location.hostname === 'developer.apple.com') return;
 
   // What the shortcut asked for and found on GitHub. The bookmark has none of this.
@@ -93,6 +95,18 @@
       deployment_config: { ...mine?.deployment_config, archive_action_id: archive, testflight_deployment_ids: { beta_tester_ids: [], ...ids, beta_group_ids: [...new Set([...has, ...groups])] } } };
     await api('PUT', path, { ...content, post_actions: mine ? posts.map(a => a === mine ? post : a) : [...posts, post] });
     return true;
+  }
+
+  // Whether Xcode Cloud builds when the update app changes the fork. With `on`, changes that and leaves the rest of the workflow alone.
+  async function automatic({ base, product }, on) {
+    const path = `${base}/products/${product}/workflows-v15/${workflowID(product)}`, content = need((await api('GET', path))?.content, 'workflow');
+    const { branch, ...others } = need(content.start_conditions, 'start conditions'), names = (branch?.source?.patterns || []).map(p => p.pattern);
+    const is = !!branch?.source?.is_all_match || [RELEASES, REBUILD].every(b => names.includes(b));
+    if (on === undefined || on === is) return is;
+    if (branch && ![RELEASES, REBUILD].every(b => names.includes(b))) throw new Error('this workflow already starts builds in a way this form did not set up');
+    const start = on ? { ...others, branch: { auto_cancel_older_webhook_builds: true, source: { kind: 'branch', is_all_match: false, patterns: [RELEASES, REBUILD].map(pattern => ({ pattern, is_prefix: false })) } } } : others;
+    await api('PUT', path, { ...content, start_conditions: start });
+    return on;
   }
 
   // Puts the signed-in person in a TestFlight group that gets every build. The address stays between this page and Apple.
@@ -259,20 +273,21 @@
   const testerButton = el('button', BUTTON, { textContent: 'Add me to TestFlight', hidden: true });
   const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
   const groupButton = el('button', BUTTON, { textContent: 'Send builds to my TestFlight group', hidden: true });
+  const updatesButton = el('button', BUTTON, { hidden: true });
   const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
   const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
     el('div', 'max-width:520px;margin:0 auto', {},
       el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for {{name}}' }),
       el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
       field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField, nameField, companyField,
-      checkButton, goButton, testerButton, buildButton, groupButton, close, output));
+      checkButton, goButton, testerButton, buildButton, groupButton, updatesButton, close, output));
   document.body.append(panel);
   frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
 
   const log = (text, color = '#111', href) => output.append(el('div', `color:${color}`, {}, href ? el('a', 'font-weight:600;color:inherit', { href, target: '_blank', rel: 'noopener', textContent: text }) : text));
   let teams = [], plan = null, made = null, busy = false;
-  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, groupButton, close]) e.disabled = on; };
-  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = groupButton.hidden = true; };
+  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, groupButton, updatesButton, close]) e.disabled = on; };
+  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = groupButton.hidden = updatesButton.hidden = true; };
   const BY_HAND = 'Add yourself by hand: close this form, open your app, choose TestFlight, then tap + next to Internal Testing.';
   const GROUP_BY_HAND = 'After each build, open your app in App Store Connect, choose TestFlight, open your group under Internal Testing, and add the build there.';
   const connectGroups = async (ready, extra) => { await sendToGroups(ready, true, extra); log('TestFlight: your group gets every build', '#1a7f37'); };
@@ -295,6 +310,16 @@
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
   };
+  const installApp = () => log('Next: install the update app on your fork only', '#0a63c9', `https://github.com/apps/${UPDATES_APP}/installations/new`);
+  const offerUpdates = async ready => {
+    if (!UPDATES_APP || ready.branch !== RELEASES) return;
+    try {
+      ready.automatic = await automatic(ready);
+      log(ready.automatic ? 'Automatic updates: on. They also need the update app on your fork.' : 'Automatic updates: off. If you turn them on, each {{name}} release is built for you, and so is a monthly rebuild before your build can expire.');
+      updatesButton.textContent = ready.automatic ? 'Turn off automatic updates' : 'Turn on automatic updates'; updatesButton.hidden = false;
+      if (ready.automatic) installApp();
+    } catch (error) { log(`Could not look up automatic updates (${error.message}).`); }
+  };
   for (const e of [team, repo, branch, last, appName, company]) e.addEventListener('input', reset);
   const run = async work => {
     if (busy) return; lock(true); output.replaceChildren();
@@ -312,13 +337,13 @@
     reset();
     if (!teams[team.value]) throw new Error('Choose a team.');
     plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/{{fork}}'), branch: branch.value.trim(), lastBuild: last.value.trim(), appName: appName.value.trim(), company: company.value.trim() }, log, made);
-    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); await offerBuild(plan); return; }
+    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); await offerBuild(plan); await offerUpdates(plan); return; }
     log('Everything needed is there. Nothing has been created yet.', '#1a7f37'); goButton.hidden = false;
   });
   goButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current) return;
     const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
-    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true);
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true); await offerUpdates(ready);
   });
   testerButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.app) return;
@@ -338,6 +363,13 @@
     await startBuild(current);
     log('Build started. {{buildTime}}', '#1a7f37');
     log('To follow it, close this form and choose Xcode Cloud in the menu at the top left.');
+  });
+  updatesButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current?.ready) return;
+    const on = await automatic(current, !current.automatic);
+    log(on ? 'Automatic updates: on' : 'Automatic updates: off. You can also remove the update app from your fork on GitHub.', '#1a7f37');
+    if (on) { installApp(); log('To choose when each build is installed, keep Automatic Updates off for {{name}} in the TestFlight app.'); }
+    plan = current; buildButton.hidden = false;
   });
   close.onclick = () => panel.remove();
   run(async () => {
