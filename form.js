@@ -4,6 +4,8 @@
 (() => {
   const HOST = 'appstoreconnect.apple.com';
   const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
+  const FIRST_TIME = {{firstTime}}; // may create the app and a TestFlight group; identifiers.js has done the part before it
+  if (FIRST_TIME && location.hostname === 'developer.apple.com') return;
 
   // What the shortcut asked for and found on GitHub. The bookmark has none of this.
   const given = typeof SHORTCUT === 'undefined' ? {} : SHORTCUT;
@@ -50,6 +52,25 @@
     } catch { return null; }
   }
 
+  // The website's own calls for TestFlight. Not yet confirmed on a real account, so callers explain how to do it by hand if one fails.
+  async function website(method, path, body) {
+    const response = await request(path, { method, credentials: 'same-origin', body: body && JSON.stringify(body), headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+    const text = await response.text();
+    if (!response.ok) throw new Error(`HTTP ${response.status} ${text.slice(0, 200)}`);
+    return text ? JSON.parse(text) : null;
+  }
+  const appID = async bundle => need((await website('GET', `/iris/v1/apps?filter[bundleId]=${encodeURIComponent(bundle)}&limit=50`)).data.find(a => a.attributes.bundleId === bundle)?.id, 'app');
+  const hasGroup = async app => (await website('GET', `/iris/v1/betaGroups?filter[app]=${encodeURIComponent(app)}&limit=50`)).data.some(g => g.attributes.isInternalGroup);
+
+  // Makes a TestFlight group that gets every build, with the signed-in person in it. The address stays between this page and Apple.
+  async function addMe(app, log) {
+    const { user } = await website('GET', '/olympus/v1/session'), email = need(user?.emailAddress, 'email address');
+    const group = await website('POST', '/iris/v1/betaGroups', { data: { type: 'betaGroups', attributes: { name: '{{name}}', isInternalGroup: true, hasAccessToAllBuilds: true }, relationships: { app: { data: { type: 'apps', id: app } } } } });
+    log('TestFlight group: created');
+    await website('POST', '/iris/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email, firstName: user.firstName || undefined, lastName: user.lastName || undefined }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: need(group?.data?.id, 'group ID') }] } } } });
+    log('TestFlight: you are in the group');
+  }
+
   const listTeams = async () => (await api('GET', '/teams-v2')).filter(t => t.wwdr_team_id);
 
   const workflowID = product => product.slice(0, -1) + (product.endsWith('0') ? 1 : 0); // the same ID every time, so a second run finds it
@@ -58,7 +79,7 @@
   const startBuild = ({ base, product, branch }) => api('PUT', `${base}/products/${product}/builds/${uuid()}`, { workflowID: workflowID(product), branchName: branch, clean: true });
 
   // Looks everything up and creates nothing. `madeProduct` is a product this page created before a later step failed.
-  async function check({ team, repo, branch, lastBuild }, log, madeProduct) {
+  async function check({ team, repo, branch, lastBuild, appName }, log, madeProduct) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Enter your GitHub username. If you renamed your fork, enter username/name-of-fork.');
     if (!branch) throw new Error('Enter the branch to build.');
     const base = '/teams/' + need(team.id, 'team ID'), bundle = `{{bundle}}`;
@@ -68,11 +89,14 @@
     const hasScript = asked && given.script.startsWith('#!');
     if (hasScript) log('Build script: found in your fork');
 
-    const app = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
-    if (!app) throw new Error(`There is no app ${bundle} in App Store Connect yet. Create it first, as for the GitHub build.`);
-    log(`App: ${need(app.name, 'app name')}`);
+    let app = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
+    const newApp = !app;
+    if (newApp && !FIRST_TIME) throw new Error(`There is no app ${bundle} in App Store Connect yet. Create it first, as for the GitHub build.`);
+    if (newApp && !appName) throw Object.assign(new Error('You have no {{name}} app yet, so this will create one. Check the app name above, then check again.'), { askName: `{{name}} ${team.wwdr_team_id}` });
+    if (newApp) app = { name: appName, primary_locale: 'en-US', sku: bundle };
+    log(newApp ? `App: will be created as ${app.name}` : `App: ${need(app.name, 'app name')}`);
 
-    let highest = await highestBuild(bundle);
+    let highest = newApp ? 0 : await highestBuild(bundle);
     if (highest === null) {
       if (!/^\d+$/.test(lastBuild)) throw Object.assign(new Error('Could not look up your last build number. Enter the highest one shown in TestFlight, or 0 if there is none, then check again.'), { askBuild: true });
       highest = Number(lastBuild);
@@ -85,7 +109,7 @@
       const linked = items.find(p => p.bundle_id === bundle);
       if (linked) {
         if (!await api('GET', `${base}/products/${linked.id}/workflows-v15/${workflowID(linked.id)}`, undefined, true)) throw new Error('This app already has Xcode Cloud, set up some other way. Nothing was changed.');
-        return { ready: true, base, repo, branch, hasScript, product: linked.id };
+        return { ready: true, base, repo, bundle, branch, hasScript, product: linked.id };
       }
       product = items.find(p => p.name === NAME && !p.app_id)?.id; // left by a run that stopped halfway
     }
@@ -102,7 +126,7 @@
     const { issues } = await api('POST', `${base}/onboarding-preflight-v2`, { git_remote_url: git });
     if (need(issues, 'list of issues').length) throw new Error('Apple refuses the setup: ' + JSON.stringify(issues));
     log('GitHub: connected');
-    return { base, repo, bundle, app, product, handle, branch, hasScript, nextBuild: highest + 1 };
+    return { base, repo, bundle, app, newApp, product, handle, branch, hasScript, nextBuild: highest + 1 };
   }
 
   const uuid = () => { // crypto.randomUUID is missing in older browsers
@@ -137,14 +161,17 @@
     await api('PUT', path, { ...flow, actions: [{ ...archive, action_type: 'build', default_name: 'Build - iOS',
       archive_config: { distribution_type: 'none' }, destination_config: { destination_type: 'any_iOS_device' } }] });
     log('Workflow: created');
-    await api('PUT', `${base}/targets/${product}/distribution-setup`, { app_name: app.name, bundle_id: bundle, primary_locale: app.primary_locale, sku: app.sku });
-    log('App: linked');
+    await api('PUT', `${base}/targets/${product}/distribution-setup`, { app_name: app.name, bundle_id: bundle, primary_locale: app.primary_locale, sku: app.sku }).catch(error => {
+      throw plan.newApp ? new Error(`Apple did not create the app. The name may be taken: try another one. Also make sure the shortcut's first part, on Apple's developer site, said everything is ready. ${error.message}`) : error;
+    });
+    if (plan.newApp && !await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true)) throw new Error('Apple accepted the app but does not list it yet. Wait a minute, then check again.');
+    log(plan.newApp ? 'App: created' : 'App: linked');
     // Before the workflow can upload anything: TestFlight refuses a build number it has already seen.
     await api('PUT', `${base}/products/${product}/next-build-number?next_build_number=${plan.nextBuild}`);
     log(`Next build number: ${plan.nextBuild}`);
     await api('PUT', path, flow);
     log('Workflow: builds for TestFlight');
-    return { ready: true, base, repo: plan.repo, branch, hasScript: plan.hasScript, product };
+    return { ready: true, base, repo: plan.repo, bundle, branch, hasScript: plan.hasScript, product };
   }
 
   if (location.hostname !== HOST) { alert(`Open ${HOST} and sign in first, then run this there.`); return; }
@@ -158,48 +185,62 @@
   const repo = el('input', FIELD, { ...plain, placeholder: 'yourname', value: given.name || '' }), branch = el('input', FIELD, { ...plain, value: given.branch || 'main' });
   const last = el('input', FIELD, { inputMode: 'numeric', placeholder: 'for example 57' });
   const lastField = field('Highest build number in TestFlight', last); lastField.style.display = 'none'; // shown only if the lookup fails
+  const appName = el('input', FIELD, { ...plain }), nameField = field('App name. It must be different from every other app at Apple. Your phone will still say {{name}}.', appName); nameField.style.display = 'none'; // shown only if there is no app
+  const testerButton = el('button', BUTTON, { textContent: 'Add me to TestFlight', hidden: true });
   const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
   const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
   const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
     el('div', 'max-width:520px;margin:0 auto', {},
       el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for {{name}}' }),
       el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
-      field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField,
-      checkButton, goButton, buildButton, close, output));
+      field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField, nameField,
+      checkButton, goButton, testerButton, buildButton, close, output));
   document.body.append(panel);
   frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
 
   const log = (text, color = '#111', href) => output.append(el('div', `color:${color}`, {}, href ? el('a', 'font-weight:600;color:inherit', { href, target: '_blank', rel: 'noopener', textContent: text }) : text));
   let teams = [], plan = null, made = null, busy = false;
-  const lock = on => { busy = on; for (const e of [team, repo, branch, last, checkButton, goButton, buildButton, close]) e.disabled = on; };
-  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = true; };
-  const offerBuild = ready => {
-    plan = ready; buildButton.hidden = false;
+  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, checkButton, goButton, testerButton, buildButton, close]) e.disabled = on; };
+  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = true; };
+  const BY_HAND = 'Add yourself by hand: close this form, open your app, choose TestFlight, then tap + next to Internal Testing.';
+  const offerBuild = async ready => {
+    plan = ready;
+    if (FIRST_TIME) try {
+      ready.app = await appID(ready.bundle);
+      if (!await hasGroup(ready.app)) { testerButton.hidden = false; log('TestFlight has no group for this app yet. Add yourself first, so you get the build.'); }
+    } catch (error) { log(`Could not look at TestFlight (${error.message}). If you have no group there yet: ${BY_HAND}`); }
+    buildButton.hidden = false;
     log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`);
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
   };
-  for (const e of [team, repo, branch, last]) e.addEventListener('input', reset);
+  for (const e of [team, repo, branch, last, appName]) e.addEventListener('input', reset);
   const run = async work => {
     if (busy) return; lock(true); output.replaceChildren();
     try { await work(); } catch (error) {
       reset(); log('Stopped: ' + error.message, '#b00020');
       if (/^https:\/\//.test(error.connect || '')) output.append(el('a', 'font:600 16px system-ui;color:#0a63c9', { href: error.connect, target: '_blank', rel: 'noopener', textContent: 'Connect GitHub' }));
       if (error.askBuild) lastField.style.display = 'block';
+      if (error.askName) { appName.value = error.askName; nameField.style.display = 'block'; }
       if (made) log('The Xcode Cloud product already exists. Check again to continue from there.');
     } finally { lock(false); }
   };
   checkButton.onclick = () => run(async () => {
     reset();
     if (!teams[team.value]) throw new Error('Choose a team.');
-    plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/{{fork}}'), branch: branch.value.trim(), lastBuild: last.value.trim() }, log, made);
-    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); offerBuild(plan); return; }
+    plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/{{fork}}'), branch: branch.value.trim(), lastBuild: last.value.trim(), appName: appName.value.trim() }, log, made);
+    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); await offerBuild(plan); return; }
     log('Everything needed is there. Nothing has been created yet.', '#1a7f37'); goButton.hidden = false;
   });
   goButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current) return;
     const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
-    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); offerBuild(ready);
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready);
+  });
+  testerButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current?.app) return;
+    try { await addMe(current.app, log); } catch (error) { log(`Apple refused that (${error.message}). ${BY_HAND}`, '#b00020'); }
+    plan = current; buildButton.hidden = false;
   });
   buildButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.ready) return;

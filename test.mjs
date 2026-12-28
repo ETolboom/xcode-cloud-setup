@@ -1,5 +1,5 @@
 // Serves a stand-in for App Store Connect that runs the real bookmarklet and drives it. Prints the results the page posts back.
-// node test.mjs [port]; then open http://localhost:PORT/loop and http://localhost:PORT/trio in the browser under test. Nothing here contacts Apple or GitHub.
+// node test.mjs [port]; then open http://localhost:PORT/loop http://localhost:PORT/trio, /new and /identifiers in the browser under test. Nothing here contacts Apple or GitHub.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 // Written out here, not taken from apps.mjs, so a wrong value there fails.
@@ -7,9 +7,12 @@ const expected = {
   loop: { name: 'Loop', fork: 'LoopWorkspace', bundle: 'com.ABCDE12345.loopkit.Loop', container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', variables: {} },
   trio: { name: 'Trio', fork: 'Trio', bundle: 'org.nightscout.ABCDE12345.trio', container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', variables: { TRIO_TEAM_ID: 'ABCDE12345' } },
 };
+expected.new = { ...expected.loop, firstTime: true };
 const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
+// The same bookmark as on Apple's developer site: that host becomes this one instead.
+const onDeveloperSite = () => readFileSync(new URL('bookmarklet-new.txt', import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -21,10 +24,14 @@ function page(mark, app) {
     if (!url.startsWith('/')) out.push('FAIL contacted ' + url);
     if (m !== 'GET') calls.push({ m, p, body });
     if (failOnce && p.includes(failOnce)) { failOnce = null; return reply(500, 'boom'); }
+    if (url === '/olympus/v1/session') return reply(200, { user: { emailAddress: 'someone@example.com', firstName: 'A', lastName: 'B' } });
+    if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: group ? [{ attributes: { isInternalGroup: true } }] : [{ attributes: { isInternalGroup: false } }] });
+    if (url === '/iris/v1/betaGroups') { group = true; return reply(201, { data: { id: 'g1' } }); }
+    if (url === '/iris/v1/betaTesters') return mode === 'notester' ? reply(409, 'no') : reply(201, { data: {} });
     if (url.startsWith('/iris/v1/')) return mode === 'nolookup' ? reply(403) : reply(200, { data: url.includes('/apps?') ? [{ id: '9', attributes: { bundleId: app.bundle } }] : ['9', '57', '12.1'].map(version => ({ attributes: { version } })) });
     if (mode === 'signedout') return reply(401);
     if (url === '/ci/api/teams-v2') return reply(200, [{ id: 't1', name: 'Test', wwdr_team_id: 'ABCDE12345', links: { scm_setup_link: 'https://example.com/connect' } }]);
-    if (p.startsWith('/apps/find')) return mode === 'noapp' ? reply(404) : reply(200, { name: app.name + ' ABC', primary_locale: 'en-US', sku: 'S' });
+    if (p.startsWith('/apps/find')) return mode === 'noapp' && !product?.linked ? reply(404) : reply(200, { name: app.name + ' ABC', primary_locale: 'en-US', sku: 'S' });
     if (p.startsWith('/products-v5')) return reply(200, { items: ['exists', 'otherflow'].includes(mode) || product?.linked ? [{ id: 'p9', name: app.name, app_id: '1', bundle_id: app.bundle }] : product ? [{ id: 'abc-0', name: app.name }] : [] });
     if (p === '/setup-flow/scm-repositories') return reply(200, ['noconnect', 'nolink'].includes(mode) ? [] : [{ repo_handle: { h: 1 } }]);
     if (p.startsWith('/setup-flow/scm-providers?')) return /[?&]redirectAfterSuccessUri=https/.test(url) && new URL(url, 'https://x').searchParams.get('git_clone_url') === `https://github.com/me/${app.fork}.git` ? reply(200, { state: 'x', web_url: mode === 'nolink' ? null : 'https://example.com/repo-connect' }) : reply(400);
@@ -33,6 +40,7 @@ function page(mark, app) {
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
     if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
     if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, {});
+    if (p.endsWith('/distribution-setup') && body.app_name === 'Taken') return reply(409, 'name');
     if (p.endsWith('/distribution-setup')) { product.linked = true; return reply(200); }
     return reply(200);
   };
@@ -43,7 +51,7 @@ function page(mark, app) {
   const click = async i => { buttons()[i].click(); await wait(250); };
   const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
   const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
-  const scenario = async m => { mode = m; calls.length = 0; product = null; failOnce = null; $()?.remove(); await open(); };
+  const scenario = async m => { mode = m; calls.length = 0; product = null; group = false; failOnce = null; $()?.remove(); await open(); };
   (async () => {
     try {
       await scenario('ok'); fill(); await click(0);
@@ -53,22 +61,22 @@ function page(mark, app) {
       const c = made();
       ok('order', c.map(x => x.p.split('?')[0]).join() === '/onboard-target,/products/abc-0/workflows-v15/abc-1,/targets/abc-0/distribution-setup,/products/abc-0/next-build-number,/products/abc-0/workflows-v15/abc-1');
       ok('build then archive', c[1]?.body.actions[0].action_type === 'build' && c[4]?.body.actions[0].action_type === 'archive' && c[4].body.actions[0].archive_config.distribution_type === 'testFlightInternalOnly');
-      ok('only starts by hand', [c[1], c[4]].every(x => Object.keys(x.body.start_conditions).join() === 'manual')); ok('no build until asked', !c.some(x => x.p.includes('/builds/')) && !buttons()[2].hidden); ok('next build number 58', /next_build_number=58$/.test(c[3]?.p)); ok('done', /Done\./.test(text()));
+      ok('only starts by hand', [c[1], c[4]].every(x => Object.keys(x.body.start_conditions).join() === 'manual')); ok('no build until asked', !c.some(x => x.p.includes('/builds/')) && !buttons()[3].hidden); ok('next build number 58', /next_build_number=58$/.test(c[3]?.p)); ok('done', /Done\./.test(text()));
       ok('product values', c[0]?.body.project_name === app.name && c[0].body.target_name === app.name && c[0].body.deployment_target === app.minIOS && c[2]?.body.bundle_id === app.bundle && c[2].body.app_name === app.name + ' ABC');
       ok('workflow values', [c[1], c[4]].every(x => x.body.container_file_path === app.container && x.body.actions[0].scheme === app.scheme));
       ok('workflow variables', [c[1], c[4]].every(x => x.body.environment_variables.every(v => /^[0-9a-f-]{36}$/.test(v.id)) && JSON.stringify(Object.fromEntries(x.body.environment_variables.map(v => [v.name, v.value.plaintext]))) === JSON.stringify(app.variables)));
       ok('names the app', $().querySelector('h2').textContent === 'Set up Xcode Cloud for ' + app.name);
       await scenario('ok'); fill('me'); await click(0); ok('username alone means the usual fork', calls.some(x => x.body.git_remote_url === `https://github.com/me/${app.fork}.git`));
-      for (const [m, re] of [['noapp', /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
+      for (const [m, re] of [['noapp', app.firstTime ? /You have no Loop app yet/ : /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
         await scenario(m); fill(); await click(0); ok(m, re.test(text()) && made().length === 0 && buttons()[1].hidden);
       }
       await scenario('exists'); fill(); await click(0);
-      ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[2].hidden);
+      ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[3].hidden);
       ok('links to the script in the fork', $().querySelector('a')?.href === `https://github.com/me/${app.fork}/blob/main/ci_scripts/ci_post_clone.sh`);
-      await click(2); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[2].hidden);
+      await click(3); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[3].hidden);
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {
         window.SHORTCUT = { name, branch: 'main', script }; await scenario('exists'); const filled = $().querySelector('input').value === name; fill(); await click(0);
-        ok(`shortcut: ${script || 'no answer'}, ${name}`, filled && re.test(text()) && buttons()[2].hidden === /has no/.test(re.source) && !!$().querySelector('a') === !/found|has no/.test(re.source));
+        ok(`shortcut: ${script || 'no answer'}, ${name}`, filled && re.test(text()) && buttons()[3].hidden === /has no/.test(re.source) && !!$().querySelector('a') === !/found|has no/.test(re.source));
       }
       delete window.SHORTCUT;
       await scenario('nolookup'); fill(); await click(0);
@@ -84,14 +92,77 @@ function page(mark, app) {
         const stopped = /HTTP 500/.test(text()) && /Check again/.test(text()); await click(0); await click(1);
         ok('continues after ' + step + ' fails', stopped && /Done\./.test(text()) && made().filter(x => x.p === '/onboard-target').length === 1);
       }
+      if (app.firstTime) {
+        const name = v => { const e = $().querySelectorAll('input')[3]; if (v) { e.value = v; e.dispatchEvent(new Event('input')); } return e.value; };
+        const group = () => calls.filter(c => /beta/.test(c.p));
+        await scenario('noapp'); fill(); await click(0); ok('suggests an app name', name() === 'Loop ABCDE12345' && $().querySelectorAll('label')[4].style.display === 'block');
+        await click(0); ok('check still creates nothing', made().length === 0 && /will be created as Loop ABCDE12345/.test(text()) && !buttons()[1].hidden);
+        await click(1); const d = made().find(x => x.p.endsWith('/distribution-setup'))?.body;
+        ok('creates the app', d?.app_name === 'Loop ABCDE12345' && d.bundle_id === app.bundle && d.sku && d.primary_locale === 'en-US' && /App: created/.test(text()) && made().some(x => /next_build_number=1$/.test(x.p)));
+        ok('offers TestFlight, does not do it', !buttons()[2].hidden && !buttons()[3].hidden && group().length === 0);
+        await click(2); ok('adds only this person', group().length === 2 && group()[0].body.data.attributes.isInternalGroup && group()[0].body.data.relationships.app.data.id === '9' && group()[1].body.data.attributes.email === 'someone@example.com' && /you are in the group/.test(text()) && !buttons()[3].hidden && buttons()[2].hidden);
+        await click(0); ok('group is offered once', buttons()[2].hidden && !buttons()[3].hidden);
+        await scenario('noapp'); fill(); await click(0); name('Taken'); await click(0); await click(1); ok('name taken', /name may be taken/.test(text()));
+        name('Free'); await click(0); await click(1); ok('another name continues', /Done\./.test(text()) && made().filter(x => x.p === '/onboard-target').length === 1);
+        await scenario('exists'); mode = 'notester'; product = { linked: true }; fill(); await click(0); await click(2); ok('explains adding yourself by hand', /by hand/.test(text()) && !buttons()[3].hidden);
+      } else { await scenario('exists'); fill(); await click(0); ok('never touches TestFlight groups', buttons()[2].hidden && !/TestFlight has no group/.test(text())); }
       await scenario('ok'); fill(); await click(0);
     } catch (e) { out.push('FAIL ' + e.stack); }
     fetch('/result', { method: 'POST', body: app.name + ', ' + navigator.userAgent + '\n' + out.join('\n') + '\n' + (document.documentElement.scrollWidth <= innerWidth ? 'pass' : 'FAIL') + ' fits width ' + innerWidth });
   })();
 }
+// Stand-in for Apple's developer site: refuses changes without the latest token, as Apple does.
+function devPage(mark) {
+  const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name), T = 'ABCDE12345', main = `com.${T}.loopkit.Loop`;
+  let ids, groups, writes, failOnce, signedOut, n = 0, token = '0';
+  const reply = (s, b) => { token = String(++n); return new Response(b === undefined ? null : JSON.stringify(b), { status: s, headers: { csrf: token, csrf_ts: 't' + token } }); };
+  const real = window.fetch; window.alert = m => out.push('FAIL alert ' + m);
+  const mock = async (url, o) => {
+    const p = url.replace(location.origin + '/services-account', ''), type = o.headers['Content-Type'], how = o.headers['X-HTTP-Method-Override'] || o.method;
+    if (!url.startsWith(location.origin + '/services-account/')) out.push('FAIL contacted ' + url);
+    if (signedOut) return reply(401);
+    const f = /form/.test(type) ? Object.fromEntries(new URLSearchParams(o.body)) : JSON.parse(o.body);
+    if (p.endsWith('listTeams.action')) return reply(200, { resultCode: 0, teams: [{ teamId: T, name: 'Test' }] });
+    if (p.endsWith('listApplicationGroups.action')) return reply(200, { resultCode: 0, applicationGroupList: groups });
+    if (how === 'GET' && p === '/v1/bundleIds') return reply(200, { data: ids.map(i => ({ id: i.id, attributes: { identifier: i.identifier } })) });
+    const one = ids.find(i => p === '/v1/bundleIds/' + i.id);
+    if (how === 'GET') return reply(200, { data: { id: one.id, attributes: { identifier: one.identifier, name: one.name, permissions: { x: 1 }, '~x': 1 } }, included: Object.entries(one.caps).map(([id, g]) => ({ type: 'bundleIdCapabilities', attributes: { enabled: true }, relationships: { capability: { data: { id } }, ...(g.length && { appGroups: { data: g.map(id => ({ type: 'appGroups', id })) } }) } })) });
+    writes.push({ how, p, f });
+    if (o.headers.csrf !== token) { out.push('FAIL old token for ' + p); return reply(403); }
+    if (failOnce === how) { failOnce = null; return reply(500, 'boom'); }
+    if (p.endsWith('addApplicationGroup.action')) { if (f.name === '' ) return reply(200, { resultCode: 35, userString: 'bad' }); groups.push({ identifier: f.identifier, name: f.name, applicationGroup: 'G' + groups.length }); return reply(200, { resultCode: 0 }); }
+    if (how === 'POST' && p === '/v1/bundleIds') { const a = f.data.attributes; if (f.teamId || a.platform !== 'IOS' || a.teamId !== T) out.push('FAIL create body'); ids.push({ id: 'I' + ids.length, identifier: a.identifier, name: a.name, caps: { IN_APP_PURCHASE: [] } }); return reply(201, {}); }
+    if (how === 'PATCH') { const a = f.data.attributes; if (a.permissions || a['~x'] || a.name !== one.name || a.teamId !== T) out.push('FAIL patch body'); for (const c of f.data.relationships.bundleIdCapabilities.data) one.caps[c.relationships.capability.data.id] = (c.relationships.appGroups?.data || []).map(g => g.id); return reply(200, {}); }
+    out.push('FAIL unexpected ' + how + ' ' + p); return reply(400);
+  };
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get: () => ({ fetch: mock }) });
+  const wait = ms => new Promise(r => setTimeout(r, ms)), $ = () => document.getElementById('loop-ids'), b = () => $().querySelectorAll('button'), text = () => $().querySelector('[style*="overflow-wrap"]').innerText;
+  const start = async (i = [], g = []) => { ids = i; groups = g; writes = []; failOnce = null; $()?.remove(); location.href = mark; for (let k = 0; k < 40 && !($() && !b()[0].disabled); k++) await wait(50); };
+  const click = async i => { b()[i].click(); await wait(300); };
+  (async () => {
+    try {
+      signedOut = false; await start(); ok('App Store Connect form stays away', !document.getElementById('loop-xcc'));
+      await click(0); ok('check creates nothing', writes.length === 0 && (text().match(/missing/g) || []).length === 7 && !b()[1].hidden);
+      await click(1); const caps = s => Object.keys(ids.find(i => i.identifier === main + s).caps).filter(c => c !== 'IN_APP_PURCHASE').sort().join();
+      ok('App Group', groups.length === 1 && groups[0].identifier === `group.com.${T}.loopkit.LoopGroup`);
+      ok('six identifiers', ids.length === 6 && caps('') === 'APP_GROUPS,HEALTHKIT,NFC_TAG_READING,PUSH_NOTIFICATIONS,SIRIKIT,USERNOTIFICATIONS_TIMESENSITIVE' && ['.Loop-Intent-Extension', '.statuswidget', '.LoopWidgetExtension'].every(s => caps(s) === 'APP_GROUPS') && caps('.LoopWatch') === '' && caps('.LoopWatch.watchkitextension') === 'HEALTHKIT,SIRIKIT');
+      ok('linked to the App Group', ids.every(i => !i.caps.APP_GROUPS || i.caps.APP_GROUPS.join() === 'G0')); ok('says what is next', /ready for Loop\. Next, open App Store Connect/.test(text()));
+      const before = writes.length; await click(0); ok('a second check finds nothing to do', /ready for Loop/.test(text()) && b()[1].hidden && writes.length === before);
+      const mine = { id: 'X1', identifier: main, name: 'My own name', caps: { APP_GROUPS: ['OTHER'], HEALTHKIT: [], SIRIKIT: [], PUSH_NOTIFICATIONS: [], NFC_TAG_READING: [], ICLOUD: [] } }, stranger = { id: 'X2', identifier: 'com.other.app', name: 'Other', caps: {} };
+      await start([mine, stranger], [{ identifier: 'group.other', applicationGroup: 'OTHER' }]); await click(0); ok('names what is missing', /Loop: needs the App Group, Time Sensitive Notifications/.test(text())); await click(1);
+      ok('adds to an existing identifier and keeps the rest', mine.caps.APP_GROUPS.join() === 'OTHER,G1' && 'USERNOTIFICATIONS_TIMESENSITIVE' in mine.caps && 'ICLOUD' in mine.caps && mine.name === 'My own name' && ids.length === 7);
+      ok('leaves other apps alone', !Object.keys(stranger.caps).length && !writes.some(w => w.p.includes('X2') || w.how === 'DELETE' || /delete/i.test(w.p)));
+      for (const how of ['POST', 'PATCH']) { await start(); await click(0); failOnce = how; await click(1); const stopped = /Stopped.*HTTP 500/.test(text()); await click(0); await click(1); ok(`continues after ${how} fails`, stopped && ids.length === 6 && groups.length === 1 && /ready for Loop/.test(text())); }
+      signedOut = true; await start(); ok('signed out', /signed out/.test(text()) && !/Check again/.test(text()));
+      signedOut = false; await start(); await click(0);
+    } catch (e) { out.push('FAIL ' + e.stack); }
+    real('/result', { method: 'POST', body: "Apple's developer site, " + navigator.userAgent + '\n' + out.join('\n') + '\n' + (document.documentElement.scrollWidth <= innerWidth ? 'pass' : 'FAIL') + ' fits width ' + innerWidth });
+  })();
+}
+const devHtml = () => `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><body><script>(${devPage})(${JSON.stringify(onDeveloperSite()).replace(/</g, '\\u003c')})</script>`;
 const html = key => `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><body><script>(${page})(${JSON.stringify(bookmark(key)).replace(/</g, '\\u003c')}, ${JSON.stringify(expected[key])})</script>`;
 createServer((q, s) => {
   if (q.url === '/result') { let b = ''; q.on('data', d => b += d).on('end', () => { console.log(b + '\n'); s.end(); }); return; }
   const key = q.url.slice(1); s.setHeader('content-type', 'text/html; charset=utf-8');
-  s.end(expected[key] ? html(key) : Object.keys(expected).map(k => `<p><a href="/${k}">${k}</a>`).join(''));
+  s.end(key === 'identifiers' ? devHtml() : expected[key] ? html(key) : [...Object.keys(expected), 'identifiers'].map(k => `<p><a href="/${k}">${k}</a>`).join(''));
 }).listen(Number(process.argv[2] || 8765), 'localhost');

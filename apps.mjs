@@ -1,7 +1,7 @@
 // What differs between the apps. form.js, page.html and shortcut.py are shared; {{name}} in them becomes the value here.
 export const apps = {
   loop: {
-    folder: '', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
+    folder: '', firstTime: 'false', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
     container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', bundle: 'com.${team.wwdr_team_id}.loopkit.Loop',
     variables: '[]',
     noScript: 'Make sure the username and branch are right. If they are, sync your fork.',
@@ -13,7 +13,7 @@ export const apps = {
     otherApp: 'Do you use Trio? See <a href="trio/">Build Trio with Xcode Cloud</a>.',
   },
   trio: {
-    folder: 'trio/', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
+    folder: 'trio/', firstTime: 'false', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
     container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', bundle: 'org.nightscout.${team.wwdr_team_id}.trio',
     // The build script proposed for Trio (nightscout/Trio#1914) takes the team ID from this variable. It is the third part of the bundle ID.
     variables: "[{ id: uuid(), name: 'TRIO_TEAM_ID', value: { plaintext: bundle.split('.')[2] } }]",
@@ -30,6 +30,22 @@ export const apps = {
     githubBuild: 'Then turn off your GitHub build.',
     otherApp: 'Do you use Loop? See <a href="../">Build Loop with Xcode Cloud</a>.',
   },
+};
+// Loop for people who have never built it: identifiers.js runs first, on Apple's developer site. Separate until it has been tried on a new account.
+apps.new = {
+  ...apps.loop, folder: 'new/', page: 'page-new.html', shortcut: 'Set Up New Loop', firstTime: 'true',
+  noScript: 'Make sure the username and branch are right, and that you have forked LoopWorkspace.',
+  groupName: 'Loop App Group', group: 'group.com.${team}.loopkit.LoopGroup', identifierPrefix: 'com.${team}.loopkit.Loop',
+  // The same as the "identifiers" lane in LoopWorkspace's Fastfile, plus Time Sensitive Notifications, which LoopDocs has people add by hand.
+  identifiers: JSON.stringify([
+    { name: 'Loop', suffix: '', capabilities: ['APP_GROUPS', 'HEALTHKIT', 'PUSH_NOTIFICATIONS', 'SIRIKIT', 'NFC_TAG_READING', 'USERNOTIFICATIONS_TIMESENSITIVE'] },
+    { name: 'Loop Intent Extension', suffix: '.Loop-Intent-Extension', capabilities: ['APP_GROUPS'] },
+    { name: 'Loop Status Extension', suffix: '.statuswidget', capabilities: ['APP_GROUPS'] },
+    { name: 'WatchApp', suffix: '.LoopWatch', capabilities: [] },
+    { name: 'WatchApp Extension', suffix: '.LoopWatch.watchkitextension', capabilities: ['HEALTHKIT', 'SIRIKIT'] },
+    { name: 'Loop Widget Extension', suffix: '.LoopWidgetExtension', capabilities: ['APP_GROUPS'] },
+  ]),
+  capabilityNames: JSON.stringify({ APP_GROUPS: 'the App Group', HEALTHKIT: 'HealthKit', PUSH_NOTIFICATIONS: 'Push Notifications', SIRIKIT: 'Siri', NFC_TAG_READING: 'NFC', USERNOTIFICATIONS_TIMESENSITIVE: 'Time Sensitive Notifications' }),
 };
 export const fill = (text, app) => text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   if (app[key] === undefined) throw new Error('no value for ' + key);
