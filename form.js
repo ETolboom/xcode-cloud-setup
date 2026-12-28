@@ -64,14 +64,26 @@
     return text ? JSON.parse(text) : null;
   }
   const appID = async bundle => need((await website('GET', `/iris/v1/apps?filter[bundleId]=${encodeURIComponent(bundle)}&limit=50`)).data.find(a => a.attributes.bundleId === bundle)?.id, 'app');
-  const hasGroup = async app => (await website('GET', `/iris/v1/betaGroups?filter[app]=${encodeURIComponent(app)}&limit=50`)).data.some(g => g.attributes.isInternalGroup);
+  // The internal TestFlight group to use, and whether anyone is in it.
+  const findGroup = async app => {
+    const groups = (await website('GET', `/iris/v1/betaGroups?filter[app]=${encodeURIComponent(app)}&limit=50`)).data.filter(g => g.attributes.isInternalGroup);
+    for (const { id } of groups) if ((await website('GET', `/iris/v1/betaGroups/${id}/betaTesters?limit=1`)).data.length) return { id, used: true };
+    return { id: groups[0]?.id, used: false };
+  };
 
-  // Makes a TestFlight group that gets every build, with the signed-in person in it. The address stays between this page and Apple.
+  // Puts the signed-in person in a TestFlight group that gets every build. The address stays between this page and Apple.
   async function addMe(app, log) {
-    const { user } = await website('GET', '/olympus/v1/session'), email = need(user?.emailAddress, 'email address');
-    const group = await website('POST', '/iris/v1/betaGroups', { data: { type: 'betaGroups', attributes: { name: '{{name}}', isInternalGroup: true, hasAccessToAllBuilds: true }, relationships: { app: { data: { type: 'apps', id: app } } } } });
-    log('TestFlight group: created');
-    await website('POST', '/iris/v1/betaTesters', { data: { type: 'betaTesters', attributes: { email, firstName: user.firstName || undefined, lastName: user.lastName || undefined }, relationships: { betaGroups: { data: [{ type: 'betaGroups', id: need(group?.data?.id, 'group ID') }] } } } });
+    const people = (await website('GET', '/iris/v1/users?limit=200')).data.map(({ attributes: a }) => ({ email: [a.email, a.username].find(x => /@/.test(x || '')), firstName: a.firstName, lastName: a.lastName })).filter(p => p.email);
+    // With more than one person on the team, look for the one this page is signed in as.
+    const setup = people.length > 1 ? JSON.stringify(await website('GET', '/users/current/setup')).toLowerCase() : '';
+    const mine = people.length > 1 ? people.filter(p => setup.includes('"' + p.email.toLowerCase() + '"')) : people;
+    if (mine.length !== 1) throw new Error('could not tell which team member you are');
+    let { id } = await findGroup(app);
+    if (!id) {
+      id = need((await website('POST', '/iris/v1/betaGroups', { data: { type: 'betaGroups', attributes: { name: '{{name}}', isInternalGroup: true, hasAccessToAllBuilds: true }, relationships: { app: { data: { type: 'apps', id: app } } } } }))?.data?.id, 'group ID');
+      log('TestFlight group: created');
+    }
+    await website('POST', '/iris/v1/betaTesters', { data: { type: 'betaTesters', attributes: mine[0], relationships: { betaGroups: { data: [{ type: 'betaGroups', id }] } } } });
     log('TestFlight: you are in the group');
   }
 
@@ -235,7 +247,7 @@
     plan = ready;
     if (FIRST_TIME) try {
       ready.app = await appID(ready.bundle);
-      if (!await hasGroup(ready.app)) { testerButton.hidden = false; log('TestFlight has no group for this app yet. Add yourself first, so you get the build.'); }
+      if (!(await findGroup(ready.app)).used) { testerButton.hidden = false; log('Nobody is in TestFlight for this app yet. Add yourself first, so you get the build.'); }
     } catch (error) { log(`Could not look at TestFlight (${error.message}). If you have no group there yet: ${BY_HAND}`); }
     buildButton.hidden = false;
     log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`);

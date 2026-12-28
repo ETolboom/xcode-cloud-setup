@@ -12,7 +12,7 @@ const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.me
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = () => readFileSync(new URL('bookmarklet-new.txt', import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {};
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -24,10 +24,13 @@ function page(mark, app) {
     if (!url.startsWith('/')) out.push('FAIL contacted ' + url);
     if (m !== 'GET') calls.push({ m, p, body });
     if (failOnce && p.includes(failOnce)) { failOnce = null; return reply(500, 'boom'); }
-    if (url === '/olympus/v1/session') return reply(200, { user: { emailAddress: 'someone@example.com', firstName: 'A', lastName: 'B' } });
-    if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: group ? [{ attributes: { isInternalGroup: true } }] : [{ attributes: { isInternalGroup: false } }] });
+    const person = (username, firstName) => ({ attributes: { username, firstName, lastName: 'B' } });
+    if (url.startsWith('/iris/v1/users')) return reply(200, { data: [person('someone@example.com', 'A'), ...(mode === 'team' ? [person('other-someone@example.com', 'C')] : [])] });
+    if (url === '/users/current/setup') return reply(200, { data: { email: 'Someone@example.com' } });
+    if (url.includes('/betaTesters?')) return reply(200, { data: tester ? [{}] : [] });
+    if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: group ? [{ id: 'g1', attributes: { isInternalGroup: true } }] : [{ attributes: { isInternalGroup: false } }] });
     if (url === '/iris/v1/betaGroups') { group = true; return reply(201, { data: { id: 'g1' } }); }
-    if (url === '/iris/v1/betaTesters') return mode === 'notester' ? reply(409, 'no') : reply(201, { data: {} });
+    if (url === '/iris/v1/betaTesters') { if (mode === 'notester') return reply(409, 'no'); tester = true; return reply(201, { data: {} }); }
     if (url === '/iris/v1/apps') {
       const name = body.included.find(i => i.type === 'appInfoLocalizations').attributes.name, no = detail => reply(409, { errors: [{ detail }] });
       if (name === 'Taken') return no('The name is already being used');
@@ -59,7 +62,7 @@ function page(mark, app) {
   const click = async i => { buttons()[i].click(); await wait(250); };
   const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
   const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
-  const scenario = async m => { mode = m; calls.length = 0; product = null; group = appMade = false; flow = {}; failOnce = null; $()?.remove(); await open(); };
+  const scenario = async m => { mode = m; calls.length = 0; product = null; group = appMade = tester = false; flow = {}; failOnce = null; $()?.remove(); await open(); };
   (async () => {
     try {
       await scenario('ok'); fill(); await click(0);
@@ -119,7 +122,9 @@ function page(mark, app) {
         ok('asks for a company name', /companyName/.test(text()) && $().querySelectorAll('label')[5].style.display === 'block' && $().querySelectorAll('input')[4].value === 'Test');
         await click(0); await click(1); ok('company name continues', /Done\./.test(text()) && calls.filter(x => x.p === '/iris/v1/apps').at(-1).body.data.attributes.companyName === 'Test');
         await scenario('exists'); mode = 'notester'; product = { linked: true }; fill(); await click(0); await click(2); ok('explains adding yourself by hand', /by hand/.test(text()) && !buttons()[3].hidden);
-      } else { await scenario('exists'); fill(); await click(0); ok('never touches TestFlight groups', buttons()[2].hidden && !/TestFlight has no group/.test(text())); }
+        mode = 'exists'; await click(0); await click(2); ok('an empty group is used, not made again', /you are in the group/.test(text()) && group().filter(x => x.p === '/iris/v1/betaGroups').length === 1);
+        await scenario('exists'); fill(); await click(0); mode = 'team'; await click(2); ok('finds the signed-in person on a team', group().at(-1).body.data.attributes.email === 'someone@example.com');
+      } else { await scenario('exists'); fill(); await click(0); ok('never touches TestFlight groups', buttons()[2].hidden && !/Nobody is in TestFlight/.test(text())); }
       await scenario('ok'); fill(); await click(0);
     } catch (e) { out.push('FAIL ' + e.stack); }
     fetch('/result', { method: 'POST', body: app.name + ', ' + navigator.userAgent + '\n' + out.join('\n') + '\n' + (document.documentElement.scrollWidth <= innerWidth ? 'pass' : 'FAIL') + ' fits width ' + innerWidth });
