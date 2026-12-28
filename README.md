@@ -20,6 +20,7 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 - `shortcut.py`: the shortcut's other steps: the questions, and looking for the build script.
 - `page.html`: the guide.
 - `build.mjs`: puts the guides and the signed shortcuts in `docs/`. Run `node build.mjs` on a Mac, or `node build.mjs trio` for one app. Signing changes a shortcut file every time, so if an app's form and steps didn't change, restore its shortcut with git.
+- `signed.py`: opens a signed shortcut and stops the build unless it holds the right form. Build one app at a time.
 - `test.mjs`: tests both forms in a browser against a stand-in for Apple's site. Run `node build.mjs`, then `node test.mjs`, and open http://localhost:8765/loop and http://localhost:8765/trio.
 
 ## First-time setup (early test)

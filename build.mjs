@@ -16,5 +16,6 @@ for (const key of wanted) {
   execFileSync('shortcuts', ['sign', '--mode', 'anyone', '--input', raw, '--output', here(out).pathname + name], { timeout: 50000, stdio: ['ignore', 'ignore', 'pipe'] });
   const needle = "HOST = 'appstoreconnect.apple.com'", file = readFileSync(raw);
   if (!file.includes(needle) && !file.includes(Buffer.from(needle, 'utf16le').swap16())) throw new Error('wrong host in the shortcut'); // plists use UTF-16 for text with curly quotes
+  execFileSync('python3', ['-I', here('signed.py').pathname, here(out).pathname + name], { input: source }); // a signed Loop shortcut once came out holding Trio's form
   console.log('built', out);
 }
