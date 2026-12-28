@@ -20,9 +20,10 @@ export const apps = {
     noScript: 'Trio may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',
     buildTime: 'When it finishes, it appears in TestFlight.',
     notice: `<div class="notice">
-<p><b>You can't finish this yet.</b> Xcode Cloud needs a build script that isn't in Trio's <b>main</b> or <b>dev</b> branch yet. It has been proposed to Trio's developers in <a href="https://github.com/nightscout/Trio/pull/1914">this pull request</a>.</p>
-<p>Until Trio adds it, the form stops when you tap <b>Check</b>, and says GitHub has no build script. Keep building Trio the way you do now, and come back later. Don't use the bookmark near the end of this page until then. It can't look for the script, so it wouldn't stop.</p>
-<p>Nobody has set up Trio with this page on a real Apple account yet.</p>
+<p><b>For now, this works only with Trio's dev branch</b>, the development version. Xcode Cloud needs a build script that Trio <a href="https://github.com/nightscout/Trio/pull/1914">added to <b>dev</b></a> on December 28, 2026. It isn't in <b>main</b>, the released version, yet.</p>
+<p>If you use <b>main</b>, keep building Trio the way you do now, and come back later. If you choose <b>main</b> in the shortcut, the form stops when you tap <b>Check</b>, and says GitHub has no build script. The bookmark near the end of this page can't look for the script, so it wouldn't stop.</p>
+<p>If you use <b>dev</b>, sync that branch of your fork first, as in step 1. Then choose <b>dev</b> in the shortcut.</p>
+<p>Nobody has told us yet that they set up Trio with this page on a real Apple account. If you do, tell us how it went.</p>
 </div>
 `,
     pageNoScript: 'look at the top of this page first. If Trio has the script by then, sync your fork as in step 1 and run the shortcut again.',
