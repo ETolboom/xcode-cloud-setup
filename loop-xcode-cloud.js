@@ -89,7 +89,7 @@
       // Ask for a link made for this repository, as Xcode does. The team's general scm_setup_link fails with "Missing Session Token".
       const flow = await api('GET', `${base}/setup-flow/scm-providers?${new URLSearchParams({ git_clone_url: git, redirectAfterSuccessUri: `https://${HOST}/apps`, desired_permissions: 'admin' })}`);
       if (!/^https:\/\//.test(flow?.web_url || '')) throw new Error(`Xcode Cloud can't see ${repo}, and Apple gave no link to connect it (state: ${flow?.state || 'none'}).`);
-      throw Object.assign(new Error(`Xcode Cloud can't see ${repo} yet. Connect GitHub for that repository only, then check again.`), { connect: flow.web_url });
+      throw Object.assign(new Error(`Xcode Cloud can't see ${repo} yet. First make sure the GitHub username above is right. If it is, connect GitHub for that repository only, then check again.`), { connect: flow.web_url });
     }
     const { issues } = await api('POST', `${base}/onboarding-preflight-v2`, { git_remote_url: git });
     if (need(issues, 'list of issues').length) throw new Error('Apple refuses the setup: ' + JSON.stringify(issues));

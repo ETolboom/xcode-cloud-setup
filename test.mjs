@@ -60,7 +60,7 @@ function page(mark) {
       ok('asks for the build number if the lookup fails', /Could not look up/.test(text()) && $().querySelectorAll('label')[3].style.display === 'block' && made().length === 0);
       fill(undefined, '80'); await click(0); await click(1); ok('uses the number entered', made().some(x => /next_build_number=81$/.test(x.p)) && /Done\./.test(text()));
       await scenario('noconnect'); fill(); await click(0);
-      ok('connect link', $().querySelector('a')?.href === 'https://example.com/repo-connect');
+      ok('connect link', /username above is right/.test(text()) && $().querySelector('a')?.href === 'https://example.com/repo-connect');
       await scenario('nolink'); fill(); await click(0); ok('no connect link', /gave no link/.test(text()) && !$().querySelector('a'));
       await scenario('signedout'); ok('signedout', /signed out/.test(text()));
       await scenario('ok'); fill('not a name'); await click(0); ok('bad fork name', /GitHub username/.test(text()) && calls.length === 0);
