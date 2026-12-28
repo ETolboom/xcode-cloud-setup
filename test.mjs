@@ -12,7 +12,7 @@ const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.me
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = () => readFileSync(new URL('bookmarklet-new.txt', import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -28,10 +28,16 @@ function page(mark, app) {
     if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: group ? [{ attributes: { isInternalGroup: true } }] : [{ attributes: { isInternalGroup: false } }] });
     if (url === '/iris/v1/betaGroups') { group = true; return reply(201, { data: { id: 'g1' } }); }
     if (url === '/iris/v1/betaTesters') return mode === 'notester' ? reply(409, 'no') : reply(201, { data: {} });
+    if (url === '/iris/v1/apps') {
+      const name = body.included.find(i => i.type === 'appInfoLocalizations').attributes.name, no = detail => reply(409, { errors: [{ detail }] });
+      if (name === 'Taken') return no('The name is already being used');
+      if (mode === 'company' && !body.data.attributes.companyName) return no("Creation of apps for the platform(s) iOS is not available due to your provider's contract state.; You must provide a value for the attribute 'companyName'");
+      appMade = true; return reply(201, { data: { id: '9' } });
+    }
     if (url.startsWith('/iris/v1/')) return mode === 'nolookup' ? reply(403) : reply(200, { data: url.includes('/apps?') ? [{ id: '9', attributes: { bundleId: app.bundle } }] : ['9', '57', '12.1'].map(version => ({ attributes: { version } })) });
     if (mode === 'signedout') return reply(401);
     if (url === '/ci/api/teams-v2') return reply(200, [{ id: 't1', name: 'Test', wwdr_team_id: 'ABCDE12345', links: { scm_setup_link: 'https://example.com/connect' } }]);
-    if (p.startsWith('/apps/find')) return mode === 'noapp' && !product?.linked ? reply(404) : reply(200, { name: app.name + ' ABC', primary_locale: 'en-US', sku: 'S' });
+    if (p.startsWith('/apps/find')) return ['noapp', 'company'].includes(mode) && !appMade ? reply(404) : reply(200, { name: app.name + ' ABC', primary_locale: 'en-US', sku: 'S' });
     if (p.startsWith('/products-v5')) return reply(200, { items: ['exists', 'otherflow'].includes(mode) || product?.linked ? [{ id: 'p9', name: app.name, app_id: '1', bundle_id: app.bundle }] : product ? [{ id: 'abc-0', name: app.name }] : [] });
     if (p === '/setup-flow/scm-repositories') return reply(200, ['noconnect', 'nolink'].includes(mode) ? [] : [{ repo_handle: { h: 1 } }]);
     if (p.startsWith('/setup-flow/scm-providers?')) return /[?&]redirectAfterSuccessUri=https/.test(url) && new URL(url, 'https://x').searchParams.get('git_clone_url') === `https://github.com/me/${app.fork}.git` ? reply(200, { state: 'x', web_url: mode === 'nolink' ? null : 'https://example.com/repo-connect' }) : reply(400);
@@ -40,7 +46,7 @@ function page(mark, app) {
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
     if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
     if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, {});
-    if (p.endsWith('/distribution-setup') && body.app_name === 'Taken') return reply(409, 'name');
+    if (p.endsWith('/distribution-setup') && ['noapp', 'company'].includes(mode) && !appMade) return reply(409, { message: 'Cannot register the product' });
     if (p.endsWith('/distribution-setup')) { product.linked = true; return reply(200); }
     return reply(200);
   };
@@ -51,7 +57,7 @@ function page(mark, app) {
   const click = async i => { buttons()[i].click(); await wait(250); };
   const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
   const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
-  const scenario = async m => { mode = m; calls.length = 0; product = null; group = false; failOnce = null; $()?.remove(); await open(); };
+  const scenario = async m => { mode = m; calls.length = 0; product = null; group = appMade = false; failOnce = null; $()?.remove(); await open(); };
   (async () => {
     try {
       await scenario('ok'); fill(); await click(0);
@@ -98,12 +104,16 @@ function page(mark, app) {
         await scenario('noapp'); fill(); await click(0); ok('suggests an app name', name() === 'Loop ABCDE12345' && $().querySelectorAll('label')[4].style.display === 'block');
         await click(0); ok('check still creates nothing', made().length === 0 && /will be created as Loop ABCDE12345/.test(text()) && !buttons()[1].hidden);
         await click(1); const d = made().find(x => x.p.endsWith('/distribution-setup'))?.body;
-        ok('creates the app', d?.app_name === 'Loop ABCDE12345' && d.bundle_id === app.bundle && d.sku && d.primary_locale === 'en-US' && /App: created/.test(text()) && made().some(x => /next_build_number=1$/.test(x.p)));
+        ok('creates the app', d?.app_name === 'Loop ABCDE12345' && d.bundle_id === app.bundle && d.sku && d.primary_locale === 'en-US' && made()[0].p === '/iris/v1/apps' && made()[0].body.data.attributes.bundleId === app.bundle && /App: created/.test(text()) && made().some(x => /next_build_number=1$/.test(x.p)));
         ok('offers TestFlight, does not do it', !buttons()[2].hidden && !buttons()[3].hidden && group().length === 0);
         await click(2); ok('adds only this person', group().length === 2 && group()[0].body.data.attributes.isInternalGroup && group()[0].body.data.relationships.app.data.id === '9' && group()[1].body.data.attributes.email === 'someone@example.com' && /you are in the group/.test(text()) && !buttons()[3].hidden && buttons()[2].hidden);
         await click(0); ok('group is offered once', buttons()[2].hidden && !buttons()[3].hidden);
-        await scenario('noapp'); fill(); await click(0); name('Taken'); await click(0); await click(1); ok('name taken', /name may be taken/.test(text()));
+        await scenario('noapp'); fill(); await click(0); name('Taken'); await click(0); await click(1); ok('name taken', /name is already being used/.test(text()) && !made().some(x => x.p === '/onboard-target'));
         name('Free'); await click(0); await click(1); ok('another name continues', /Done\./.test(text()) && made().filter(x => x.p === '/onboard-target').length === 1);
+        await scenario('company'); fill(); await click(0); await click(0); await click(1);
+        ok('links to the agreement', /accept an agreement/.test(text()) && $().querySelector('a')?.href === 'https://developer.apple.com/account');
+        ok('asks for a company name', /companyName/.test(text()) && $().querySelectorAll('label')[5].style.display === 'block' && $().querySelectorAll('input')[4].value === 'Test');
+        await click(0); await click(1); ok('company name continues', /Done\./.test(text()) && calls.filter(x => x.p === '/iris/v1/apps').at(-1).body.data.attributes.companyName === 'Test');
         await scenario('exists'); mode = 'notester'; product = { linked: true }; fill(); await click(0); await click(2); ok('explains adding yourself by hand', /by hand/.test(text()) && !buttons()[3].hidden);
       } else { await scenario('exists'); fill(); await click(0); ok('never touches TestFlight groups', buttons()[2].hidden && !/TestFlight has no group/.test(text())); }
       await scenario('ok'); fill(); await click(0);
