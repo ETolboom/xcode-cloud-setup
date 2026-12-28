@@ -80,15 +80,17 @@
     log(`Highest build number in TestFlight: ${highest}`);
 
     const { items } = await api('GET', `${base}/products-v5?limit=100`);
-    let product = madeProduct?.bundle === bundle && madeProduct.repo === repo ? madeProduct.id : undefined;
-    if (!product) {
-      const linked = items.find(p => p.bundle_id === bundle);
-      if (linked) {
-        if (!await api('GET', `${base}/products/${linked.id}/workflows-v15/${workflowID(linked.id)}`, undefined, true)) throw new Error('This app already has Xcode Cloud, set up some other way. Nothing was changed.');
-        return { ready: true, base, repo, branch, hasScript, product: linked.id };
-      }
-      product = items.find(p => p.name === NAME && !p.app_id)?.id; // left by a run that stopped halfway
-    }
+    const linked = items.find(p => p.bundle_id === bundle);
+    let product = linked?.id;
+    if (linked) {
+      const flow = await api('GET', `${base}/products/${product}/workflows-v15/${workflowID(product)}`, undefined, true);
+      if (!flow) throw new Error('This app already has Xcode Cloud, set up some other way. Nothing was changed.');
+      // A run that stopped after linking the app leaves the first version of the workflow, which sends nothing to TestFlight.
+      const text = JSON.stringify(flow), halfway = /"action_type":"build"/i.test(text) && !/"action_type":"archive"/i.test(text);
+      if (!halfway) return { ready: true, base, repo, branch, hasScript, product };
+      log('Xcode Cloud: setup stopped halfway last time, and will continue');
+    } else if (madeProduct?.bundle === bundle && madeProduct.repo === repo) product = madeProduct.id;
+    else product = items.find(p => p.name === NAME && !p.app_id)?.id; // left by a run that stopped before linking
 
     const git = `https://github.com/${repo}.git`;
     const found = await api('POST', `${base}/setup-flow/scm-repositories`, { repositories: [{ git_clone_url: git, desired_permissions: 'admin' }] }, true);
@@ -102,7 +104,7 @@
     const { issues } = await api('POST', `${base}/onboarding-preflight-v2`, { git_remote_url: git });
     if (need(issues, 'list of issues').length) throw new Error('Apple refuses the setup: ' + JSON.stringify(issues));
     log('GitHub: connected');
-    return { base, repo, bundle, app, product, handle, branch, hasScript, nextBuild: highest + 1 };
+    return { base, repo, bundle, app, linked: !!linked, product, handle, branch, hasScript, nextBuild: highest + 1 };
   }
 
   const uuid = () => { // crypto.randomUUID is missing in older browsers
@@ -137,10 +139,11 @@
     await api('PUT', path, { ...flow, actions: [{ ...archive, action_type: 'build', default_name: 'Build - iOS',
       archive_config: { distribution_type: 'none' }, destination_config: { destination_type: 'any_iOS_device' } }] });
     log('Workflow: created');
-    await api('PUT', `${base}/targets/${product}/distribution-setup`, { app_name: app.name, bundle_id: bundle, primary_locale: app.primary_locale, sku: app.sku });
+    if (!plan.linked) await api('PUT', `${base}/targets/${product}/distribution-setup`, { app_name: app.name, bundle_id: bundle, primary_locale: app.primary_locale, sku: app.sku });
     log('App: linked');
     // Before the workflow can upload anything: TestFlight refuses a build number it has already seen.
-    await api('PUT', `${base}/products/${product}/next-build-number?next_build_number=${plan.nextBuild}`);
+    // A new app starts at 1, and Apple refuses to set that.
+    if (plan.nextBuild > 1) await api('PUT', `${base}/products/${product}/next-build-number?next_build_number=${plan.nextBuild}`);
     log(`Next build number: ${plan.nextBuild}`);
     await api('PUT', path, flow);
     log('Workflow: builds for TestFlight');

@@ -5,11 +5,11 @@ import { readFileSync } from 'node:fs';
 // Written out here, not taken from apps.mjs, so a wrong value there fails.
 const expected = {
   loop: { name: 'Loop', fork: 'LoopWorkspace', bundle: 'com.ABCDE12345.loopkit.Loop', container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', variables: {} },
-  trio: { name: 'Trio', fork: 'Trio', bundle: 'org.nightscout.ABCDE12345.trio', container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', variables: { TRIO_TEAM_ID: 'ABCDE12345' } },
+  trio: { name: 'Trio', fork: 'Trio', bundle: 'org.nightscout.ABCDE12345.trio', container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', variables: {} },
 };
 const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, flow = {};
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -25,14 +25,16 @@ function page(mark, app) {
     if (mode === 'signedout') return reply(401);
     if (url === '/ci/api/teams-v2') return reply(200, [{ id: 't1', name: 'Test', wwdr_team_id: 'ABCDE12345', links: { scm_setup_link: 'https://example.com/connect' } }]);
     if (p.startsWith('/apps/find')) return mode === 'noapp' ? reply(404) : reply(200, { name: app.name + ' ABC', primary_locale: 'en-US', sku: 'S' });
-    if (p.startsWith('/products-v5')) return reply(200, { items: ['exists', 'otherflow'].includes(mode) || product?.linked ? [{ id: 'p9', name: app.name, app_id: '1', bundle_id: app.bundle }] : product ? [{ id: 'abc-0', name: app.name }] : [] });
+    if (p.startsWith('/products-v5')) return reply(200, { items: ['exists', 'otherflow', 'halfway'].includes(mode) || product?.linked ? [{ id: 'p9', name: app.name, app_id: '1', bundle_id: app.bundle }] : product ? [{ id: 'abc-0', name: app.name }] : [] });
     if (p === '/setup-flow/scm-repositories') return reply(200, ['noconnect', 'nolink'].includes(mode) ? [] : [{ repo_handle: { h: 1 } }]);
     if (p.startsWith('/setup-flow/scm-providers?')) return /[?&]redirectAfterSuccessUri=https/.test(url) && new URL(url, 'https://x').searchParams.get('git_clone_url') === `https://github.com/me/${app.fork}.git` ? reply(200, { state: 'x', web_url: mode === 'nolink' ? null : 'https://example.com/repo-connect' }) : reply(400);
     if (p === '/onboarding-preflight-v2') return reply(200, { issues: mode === 'issues' ? ['bad'] : [] });
     if (p === '/onboard-target') { product = {}; return reply(200, { onboard_result: { target_id: 'abc-0' } }); }
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
     if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
-    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, {});
+    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { actions: [{ action_type: 'build' }] } : flow);
+    if (m === 'PUT' && p.includes('/workflows-v15/')) { flow = body; return reply(200); }
+    if (p.includes('/next-build-number') && !(Number(p.split('=')[1]) > 1)) return reply(400, { message: 'The build number must be greater than 1.' });
     if (p.endsWith('/distribution-setup')) { product.linked = true; return reply(200); }
     return reply(200);
   };
@@ -43,7 +45,7 @@ function page(mark, app) {
   const click = async i => { buttons()[i].click(); await wait(250); };
   const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
   const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
-  const scenario = async m => { mode = m; calls.length = 0; product = null; failOnce = null; $()?.remove(); await open(); };
+  const scenario = async m => { mode = m; calls.length = 0; product = null; flow = {}; failOnce = null; $()?.remove(); await open(); };
   (async () => {
     try {
       await scenario('ok'); fill(); await click(0);
@@ -66,6 +68,8 @@ function page(mark, app) {
       ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[2].hidden);
       ok('links to the script in the fork', $().querySelector('a')?.href === `https://github.com/me/${app.fork}/blob/main/ci_scripts/ci_post_clone.sh`);
       await click(2); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[2].hidden);
+      await scenario('halfway'); fill(); await click(0); ok('notices a half-finished setup', /stopped halfway/.test(text()) && made().length === 0 && !buttons()[1].hidden && buttons()[2].hidden);
+      await click(1); ok('finishes it without linking again', /Done\./.test(text()) && flow.actions[0].action_type === 'archive' && !made().some(x => /onboard-target|distribution-setup|builds/.test(x.p)));
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {
         window.SHORTCUT = { name, branch: 'main', script }; await scenario('exists'); const filled = $().querySelector('input').value === name; fill(); await click(0);
         ok(`shortcut: ${script || 'no answer'}, ${name}`, filled && re.test(text()) && buttons()[2].hidden === /has no/.test(re.source) && !!$().querySelector('a') === !/found|has no/.test(re.source));
@@ -73,7 +77,8 @@ function page(mark, app) {
       delete window.SHORTCUT;
       await scenario('nolookup'); fill(); await click(0);
       ok('asks for the build number if the lookup fails', /Could not look up/.test(text()) && $().querySelectorAll('label')[3].style.display === 'block' && made().length === 0);
-      fill(undefined, '80'); await click(0); await click(1); ok('uses the number entered', made().some(x => /next_build_number=81$/.test(x.p)) && /Done\./.test(text()));
+      fill(undefined, '0'); await click(0); await click(1); ok('leaves a first build number alone', !made().some(x => /next_build_number/.test(x.p)) && /Done\./.test(text()));
+      await scenario('nolookup'); fill(); await click(0); fill(undefined, '80'); await click(0); await click(1); ok('uses the number entered', made().some(x => /next_build_number=81$/.test(x.p)) && /Done\./.test(text()));
       await scenario('noconnect'); fill(); await click(0);
       ok('connect link', /username above is right/.test(text()) && $().querySelector('a')?.href === 'https://example.com/repo-connect');
       await scenario('nolink'); fill(); await click(0); ok('no connect link', /gave no link/.test(text()) && !$().querySelector('a'));

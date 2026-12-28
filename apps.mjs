@@ -15,8 +15,7 @@ export const apps = {
   trio: {
     folder: 'trio/', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
     container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', bundle: 'org.nightscout.${team.wwdr_team_id}.trio',
-    // The build script proposed for Trio (nightscout/Trio#1914) takes the team ID from this variable. It is the third part of the bundle ID.
-    variables: "[{ id: uuid(), name: 'TRIO_TEAM_ID', value: { plaintext: bundle.split('.')[2] } }]",
+    variables: '[]',
     noScript: 'Trio may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',
     buildTime: 'When it finishes, it appears in TestFlight.',
     notice: `<div class="notice">
