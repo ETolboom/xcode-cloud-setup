@@ -27,3 +27,7 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 `docs/new/` (https://loopkit.github.io/xcode-cloud-setup/new/) is for people who have never built Loop. The main guide doesn't link to it yet. Its shortcut runs twice. On developer.apple.com, `identifiers.js` creates the identifiers and App Group. On App Store Connect, `form.js` creates the app, sets up Xcode Cloud, and offers to add the person to TestFlight.
 
 Every step has worked on an account that had never had Loop, with fixes along the way. Not tried yet: the final version from start to finish, a new GitHub account, and a second person.
+
+## LoopFollow (not published yet)
+
+`docs/loopfollow/` sets up LoopFollow, for new and existing builders alike. It uses the first-time page and both scripts. It needs the build script proposed in loopandlearn/LoopFollow#898, and nobody has run it on a real Apple account. It doesn't cover LoopFollow_Second or LoopFollow_Third.

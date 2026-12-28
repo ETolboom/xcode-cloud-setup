@@ -33,7 +33,10 @@ export const apps = {
 };
 // Loop for people who have never built it: identifiers.js runs first, on Apple's developer site. Separate until it has been tried on a new account.
 apps.new = {
-  ...apps.loop, folder: 'new/', page: 'page-new.html', shortcut: 'Set Up New Loop', firstTime: 'true',
+  ...apps.loop, folder: 'new/', page: 'page-new.html', shortcut: 'Set Up New Loop', firstTime: 'true', firstTitle: 'Build Loop for the first time',
+  firstNotice: '<p><b>This is an early test.</b> We have finished it on one new Apple account so far, and Loop reached TestFlight. If a step stops, tell us which one and what it said.</p>',
+  firstWho: '<p><b>This is for you if</b> you have never built Loop. If Loop is already in your TestFlight, use <a href="../">the other guide</a>.</p>',
+  firstBefore: '<p><b>Before you start using Loop</b>, read <a href="https://loopkit.github.io/loopdocs/">LoopDocs</a>, and have another way to manage your diabetes ready.</p>',
   noScript: 'Make sure the username and branch are right, and that you have forked LoopWorkspace.',
   groupName: 'Loop App Group', group: 'group.com.${team}.loopkit.LoopGroup', identifierPrefix: 'com.${team}.loopkit.Loop',
   // The same as the "identifiers" lane in LoopWorkspace's Fastfile, plus Time Sensitive Notifications, which LoopDocs has people add by hand.
@@ -46,6 +49,27 @@ apps.new = {
     { name: 'Loop Widget Extension', suffix: '.LoopWidgetExtension', capabilities: ['APP_GROUPS'] },
   ]),
   capabilityNames: JSON.stringify({ APP_GROUPS: 'the App Group', HEALTHKIT: 'HealthKit', PUSH_NOTIFICATIONS: 'Push Notifications', SIRIKIT: 'Siri', NFC_TAG_READING: 'NFC', USERNOTIFICATIONS_TIMESENSITIVE: 'Time Sensitive Notifications' }),
+};
+// LoopFollow, for new and existing builders alike: only what is missing is added. Its build script is in loopandlearn/LoopFollow#898.
+apps.follow = {
+  folder: 'loopfollow/', page: 'page-new.html', shortcut: 'Set Up New LoopFollow', firstTime: 'true', name: 'LoopFollow', fork: 'LoopFollow', upstream: 'loopandlearn/LoopFollow',
+  container: 'LoopFollow.xcworkspace', scheme: 'LoopFollow', minIOS: '18.0', bundle: 'com.${team.wwdr_team_id}.LoopFollow', variables: '[]',
+  noScript: 'LoopFollow may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',
+  buildTime: 'When it finishes, it appears in TestFlight.', pageBuildTime: 'When the build finishes, LoopFollow appears there.',
+  firstTitle: 'Build LoopFollow with Xcode Cloud',
+  firstNotice: '<p><b>This doesn\'t work yet.</b> Xcode Cloud needs a build script that is <a href="https://github.com/loopandlearn/LoopFollow/pull/898">proposed for LoopFollow</a> but not added yet. Nobody has tried this page on a real Apple account.</p>',
+  firstWho: '<p><b>This works whether or not you have built LoopFollow before.</b> It adds only what your Apple account is missing. It doesn\'t cover LoopFollow_Second or LoopFollow_Third.</p>\n<p><b>If you already build LoopFollow with GitHub</b>, turn that build off when you finish here. In your fork, open <b>Actions</b>, choose the build, tap the <b>...</b> menu, and choose <b>Disable workflow</b>. If you build both ways, both could use the same build number, and TestFlight would refuse the second one.</p>',
+  firstBefore: '<p>To learn what LoopFollow does and how to set it up, read <a href="https://loopfollowdocs.org/">LoopFollowDocs</a>.</p>',
+  groupName: 'LoopFollow App Group', group: 'group.com.${team}.LoopFollow', identifierPrefix: 'com.${team}.LoopFollow',
+  // The same as the "identifiers" lane in LoopFollow's Fastfile.
+  identifiers: JSON.stringify([
+    { name: 'LoopFollow', suffix: '', capabilities: ['APP_GROUPS', 'PUSH_NOTIFICATIONS'] },
+    { name: 'LoopFollow Live Activity Extension', suffix: '.LoopFollowLAExtension', capabilities: ['APP_GROUPS'] },
+    { name: 'LoopFollow Notification Service', suffix: '.LoopFollowNotificationService', capabilities: ['APP_GROUPS'] },
+    { name: 'LoopFollow Watch App', suffix: '.watchkitapp', capabilities: ['APP_GROUPS'] },
+    { name: 'LoopFollow Watch Complications', suffix: '.watchkitapp.widgets', capabilities: ['APP_GROUPS'] },
+  ]),
+  capabilityNames: apps.new.capabilityNames,
 };
 export const fill = (text, app) => text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   if (app[key] === undefined) throw new Error('no value for ' + key);

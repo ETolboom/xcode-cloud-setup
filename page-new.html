@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Build {{name}} for the first time</title>
+<title>{{firstTitle}}</title>
 <style>
 :root { color-scheme: light dark; --line: #8884; --accent: #0a63c9; --back: #fff; --text: #111; }
 @media (prefers-color-scheme: dark) { :root { --accent: #2f7fe0; --back: #111; --text: #f2f2f2; } }
@@ -21,14 +21,14 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 </style>
 </head>
 <body>
-<h1>Build {{name}} for the first time</h1>
+<h1>{{firstTitle}}</h1>
 <p>Set up everything {{name}} needs from your iPhone, then let Apple build it and send it to TestFlight. You don't need a Mac.</p>
 <div class="notice">
-<p><b>This is an early test.</b> We have finished it on one new Apple account so far, and Loop reached TestFlight. If a step stops, tell us which one and what it said.</p>
+{{firstNotice}}
 </div>
-<p><b>This is for you if</b> you have never built {{name}}. If {{name}} is already in your TestFlight, use <a href="../">the other guide</a>.</p>
+{{firstWho}}
 <p><b>Use the Safari app for all of this.</b> If you opened this page inside another app, such as a chat or mail app, open it in Safari first.</p>
-<p><b>Before you start using {{name}}</b>, read <a href="https://loopkit.github.io/loopdocs/">LoopDocs</a>, and have another way to manage your diabetes ready.</p>
+{{firstBefore}}
 <section>
 <h2>1. Get your two accounts</h2>
 <ul>
