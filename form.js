@@ -175,7 +175,12 @@
         const todo = [askAgreement && 'Apple needs you to accept an agreement first. Open Business in App Store Connect, accept what it asks for, then come back here.', askCompany && 'Apple needs a company name for your first app. Look at the one filled in above: it may be hard to change later.'].filter(Boolean);
         throw Object.assign(new Error(`Apple did not create the app. ${todo.length ? todo.join(' ') + ' Then check again.' : 'If the name is taken, change it, then check again.'} (Apple said: ${error.message})`), { askCompany, askAgreement });
       });
-      if (!await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true)) throw new Error('Apple accepted the app but does not list it yet. Wait a minute, then check again.');
+      let listed; // Apple can take a while to list a new app
+      for (let tries = 0; !listed && tries < 10; tries++) {
+        if (tries) await new Promise(r => setTimeout(r, 3000));
+        listed = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
+      }
+      if (!listed) throw new Error('Apple accepted the app but does not list it yet. Wait a minute, then check again.');
       log('App: created');
     }
     let product = plan.product;
