@@ -30,4 +30,4 @@ Every step has worked on an account that had never had Loop, with fixes along th
 
 ## LoopFollow (not published yet)
 
-`docs/loopfollow/` sets up LoopFollow, for new and existing builders alike. It uses the first-time page and both scripts. It needs the build script proposed in loopandlearn/LoopFollow#898, and nobody has run it on a real Apple account. It doesn't cover LoopFollow_Second or LoopFollow_Third.
+`docs/loopfollow/` sets up LoopFollow, for new and existing builders alike. It uses the first-time page and both scripts. It needs the build script proposed in loopandlearn/LoopFollow#898, and with that script it has worked once on a real Apple account, from identifiers to a build in TestFlight. It doesn't cover LoopFollow_Second or LoopFollow_Third.
