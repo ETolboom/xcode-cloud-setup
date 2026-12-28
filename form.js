@@ -119,11 +119,13 @@
   }
 
   const flowPath = ({ base, product }) => `${base}/products/${product}/workflows-v15/${workflowID(product)}`;
-  const weeklyBranch = flow => flow?.start_conditions?.scheduled_branch?.source?.patterns?.[0]?.pattern;
+  // Apple answers with { id, content, metadata } and takes back only the content.
+  const readFlow = async plan => need((await api('GET', flowPath(plan)))?.content, 'workflow');
+  const weeklyBranch = flow => flow.start_conditions?.scheduled_branch?.source?.patterns?.[0]?.pattern;
 
   // Adds or removes the weekly start condition and leaves the rest of the workflow alone.
   async function setWeekly(plan, on) {
-    const flow = need(await api('GET', flowPath(plan)), 'workflow'), start = { ...flow.start_conditions };
+    const flow = await readFlow(plan), start = { ...flow.start_conditions };
     delete start.scheduled_branch;
     if (on) start.scheduled_branch = {
       source: { kind: 'branch', is_all_match: false, patterns: [{ pattern: plan.branch, is_prefix: false }] },
@@ -282,7 +284,7 @@
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
     if (WEEKLY) try {
-      const on = weeklyBranch(await api('GET', flowPath(ready)));
+      const on = weeklyBranch(await readFlow(ready));
       ready.weekly = !!on;
       if (on) log(`Weekly builds: on, every Sunday, with the latest ${on}.`);
       else if (ready.hasScript && !given.script.includes('CI_START_CONDITION')) { log('Weekly builds: your fork has an older build script. Sync your fork to use them.'); return; }

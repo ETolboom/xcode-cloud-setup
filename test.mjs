@@ -49,7 +49,8 @@ function page(mark, app) {
     if (p === '/onboard-target') { product = {}; return reply(200, { onboard_result: { target_id: 'abc-0' } }); }
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
     if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm', default_timezone: { id: 'UTC', name: 'UTC' } });
-    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { actions: [{ action_type: 'build' }] } : flow);
+    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { id: 'w', content: { actions: [{ action_type: 'build' }] }, metadata: {} } : { id: 'w', content: flow, metadata: {} });
+    if (m === 'PUT' && p.includes('/workflows-v15/') && (body.content || body.metadata || !body.actions || !body.start_conditions)) return reply(400);
     if (m === 'PUT' && p.includes('/workflows-v15/')) { flow = body; return reply(200); }
     if (m === 'GET' && p.endsWith('/next-build-number')) return counter ? reply(200, { next_build_number: counter }) : reply(500);
     if (p.includes('/next-build-number') && !(Number(p.split('=')[1]) > 1)) return reply(400, { message: 'The build number must be greater than 1.' });
@@ -176,7 +177,7 @@ function devPage(mark) {
   Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get: () => ({ fetch: mock }) });
   const wait = ms => new Promise(r => setTimeout(r, ms)), $ = () => document.getElementById('loop-ids'), b = () => $().querySelectorAll('button'), text = () => $().querySelector('[style*="overflow-wrap"]').innerText;
   const start = async (i = [], g = []) => { ids = i; groups = g; writes = []; failOnce = null; $()?.remove(); location.href = mark; for (let k = 0; k < 40 && !($() && !b()[0].disabled); k++) await wait(50); };
-  const click = async i => { b()[i].click(); await wait(300); };
+  const click = async i => { b()[i].click(); await wait(50); for (let k = 0; k < 100 && b()[0].disabled; k++) await wait(50); await wait(50); };
   (async () => {
     try {
       signedOut = false; await start(); ok('App Store Connect form stays away', !document.getElementById('loop-xcc'));
