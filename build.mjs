@@ -7,11 +7,11 @@ const here = p => new URL(p, import.meta.url), read = p => readFileSync(here(p),
 const wanted = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(apps);
 for (const key of wanted) {
   const app = apps[key]; if (!app) throw new Error('no app called ' + key);
-  const source = fill(read('form.js'), app), out = 'docs/' + app.folder; mkdirSync(here(out), { recursive: true });
+  const source = (app.identifiers ? fill(read('identifiers.js'), app) + '\n' : '') + fill(read('form.js'), app), out = 'docs/' + app.folder; mkdirSync(here(out), { recursive: true });
   const mark = 'javascript:' + encodeURIComponent(source + ';void 0');
-  writeFileSync(here(out + 'index.html'), fill(read('page.html'), app).replace('BOOKMARK_TEXT', () => mark));
+  writeFileSync(here(out + 'index.html'), fill(read(app.page || 'page.html'), app).replace('BOOKMARK_TEXT', () => mark));
   writeFileSync(here(`bookmarklet-${key}.txt`), mark);
-  const name = `Set Up ${app.name} Builds.shortcut`, raw = `${mkdtempSync(tmpdir() + '/xcode-cloud-shortcut-')}/${name}`; // its own folder: two builds at once must not mix
+  const name = `${app.shortcut || `Set Up ${app.name} Builds`}.shortcut`, raw = `${mkdtempSync(tmpdir() + '/xcode-cloud-shortcut-')}/${name}`; // its own folder: two builds at once must not mix
   execFileSync('python3', ['-I', here('shortcut.py').pathname, raw, app.name, app.fork], { input: source });
   execFileSync('shortcuts', ['sign', '--mode', 'anyone', '--input', raw, '--output', here(out).pathname + name], { timeout: 50000, stdio: ['ignore', 'ignore', 'pipe'] });
   const needle = "HOST = 'appstoreconnect.apple.com'", file = readFileSync(raw);

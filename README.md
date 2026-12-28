@@ -7,7 +7,7 @@ People who already build Loop or Trio with GitHub can use this to set up Xcode C
 - Loop: https://loopkit.github.io/xcode-cloud-setup/
 - Trio: https://loopkit.github.io/xcode-cloud-setup/trio/
 
-**Trio can't be finished yet.** Its `main` and `dev` branches don't have the build script Xcode Cloud needs. It is proposed in [nightscout/Trio#1914](https://github.com/nightscout/Trio/pull/1914). The Trio form sets the `TRIO_TEAM_ID` variable that script reads. Nobody has set up Trio this way on a real account yet.
+**Trio works only from its `dev` branch for now.** The build script Xcode Cloud needs was added there in [nightscout/Trio#1914](https://github.com/nightscout/Trio/pull/1914) and isn't in `main` yet. Nobody has reported setting up Trio with this form on a real account yet.
 
 The shortcut asks for your GitHub username, looks on GitHub for the build script in your fork, then opens a form on App Store Connect, in your own browser. It uses your existing sign-in there, never sees your password, and sends nothing to us. **Check** changes nothing, **Set up Xcode Cloud** creates the Xcode Cloud product and workflow, and **Start a build** starts a build.
 
@@ -21,3 +21,9 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 - `page.html`: the guide.
 - `build.mjs`: puts the guides and the signed shortcuts in `docs/`. Run `node build.mjs` on a Mac, or `node build.mjs trio` for one app. Signing changes a shortcut file every time, so if an app's form and steps didn't change, restore its shortcut with git.
 - `test.mjs`: tests both forms in a browser against a stand-in for Apple's site. Run `node build.mjs`, then `node test.mjs`, and open http://localhost:8765/loop and http://localhost:8765/trio.
+
+## First-time setup (early test)
+
+`docs/new/` (https://loopkit.github.io/xcode-cloud-setup/new/) is for people who have never built Loop. The main guide doesn't link to it yet. Its shortcut runs twice. On developer.apple.com, `identifiers.js` creates the identifiers and App Group. On App Store Connect, `form.js` creates the app, sets up Xcode Cloud, and offers to add the person to TestFlight.
+
+Every step has worked on an account that had never had Loop, with fixes along the way. Not tried yet: the final version from start to finish, a new GitHub account, and a second person.
