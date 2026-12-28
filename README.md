@@ -26,4 +26,4 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 
 `docs/new/` is for people who have never built Loop. Its shortcut runs twice. On developer.apple.com, `identifiers.js` creates the identifiers and App Group. On App Store Connect, `form.js` creates the app, sets up Xcode Cloud, and offers to add the person to TestFlight.
 
-Tried on a real account: looking everything up, and creating, configuring and deleting a temporary identifier and App Group. Not tried: creating the app, the TestFlight group, and the whole setup on a new account.
+Every step has worked on an account that had never had Loop, with fixes along the way. Not tried yet: the final version from start to finish, a new GitHub account, and a second person.
