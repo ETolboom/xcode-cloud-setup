@@ -76,12 +76,16 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 
 <details>
 <summary>No iPhone handy, or the shortcut doesn't work?</summary>
-<p>Use a bookmark in any browser instead of steps 2 and 4.</p>
+<p>Use a bookmark instead of steps 2 and 4. This is easiest on a computer.</p>
 <ol>
-<li>Copy the text below.</li>
-<li>Bookmark this page, then edit the bookmark and replace its address with the copied text.</li>
-<li>Do step 3, then open the bookmark on that page.</li>
+<li>Show your browser's bookmarks bar. In Chrome, Edge and Firefox, press Ctrl-Shift-B, or Shift-Command-B on a Mac. In Safari, choose <b>View</b>, then <b>Show Favorites Bar</b>.</li>
+<li>Drag this button to the bookmarks bar:</li>
 </ol>
+<a class="button" id="mark" style="cursor:grab">Set Up {{name}} Builds</a>
+<ol start="3" style="margin-top:12px">
+<li>Do step 3, then click the bookmark on that page.</li>
+</ol>
+<p><b>Can't drag the button</b>, for example on a phone or tablet? Copy the text below. Bookmark this page, then edit the bookmark and replace its address with the copied text.</p>
 <textarea id="text" readonly aria-label="Bookmark text">BOOKMARK_TEXT</textarea>
 <button class="button" id="copy">Copy</button>
 </details>
@@ -91,6 +95,7 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 </details>
 <p>{{otherApp}}</p>
 <script>
+document.getElementById('mark').href = document.getElementById('text').value; // the same text, so the page holds it once
 document.getElementById('copy').onclick = async e => {
   const text = document.getElementById('text');
   try { await navigator.clipboard.writeText(text.value); } catch { text.focus(); text.setSelectionRange(0, text.value.length); document.execCommand('copy'); }
