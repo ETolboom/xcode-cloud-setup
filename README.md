@@ -29,6 +29,6 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 
 Every step has worked on an account that had never had Loop, with fixes along the way. Not tried yet: the final version from start to finish, a new GitHub account, and a second person.
 
-## LoopFollow (not published yet)
+## LoopFollow (early test)
 
-`docs/loopfollow/` sets up LoopFollow, for new and existing builders alike. It uses the first-time page and both scripts. It needs the build script proposed in loopandlearn/LoopFollow#898, and with that script it has worked once on a real Apple account, from identifiers to a build in TestFlight. It doesn't cover LoopFollow_Second or LoopFollow_Third.
+`docs/loopfollow/` (https://loopkit.github.io/xcode-cloud-setup/loopfollow/) sets up LoopFollow, for new and existing builders alike. It uses the first-time page and both scripts. **It works only from LoopFollow's `dev` branch for now:** the build script was added there in [loopandlearn/LoopFollow#898](https://github.com/loopandlearn/LoopFollow/pull/898) and isn't in `main` yet. With that script it has worked once on a real Apple account, from identifiers to a build in TestFlight. It doesn't cover LoopFollow_Second or LoopFollow_Third.

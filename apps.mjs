@@ -54,10 +54,10 @@ apps.new = {
 apps.follow = {
   folder: 'loopfollow/', page: 'page-new.html', shortcut: 'Set Up New LoopFollow', firstTime: 'true', name: 'LoopFollow', fork: 'LoopFollow', upstream: 'loopandlearn/LoopFollow',
   container: 'LoopFollow.xcworkspace', scheme: 'LoopFollow', minIOS: '18.0', bundle: 'com.${team.wwdr_team_id}.LoopFollow', variables: '[]',
-  noScript: 'LoopFollow may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',
+  noScript: 'For now only the dev branch of LoopFollow has one. Make sure the username is right and the branch is dev, and sync your fork.',
   buildTime: 'When it finishes, it appears in TestFlight.', pageBuildTime: 'When the build finishes, LoopFollow appears there.',
   firstTitle: 'Build LoopFollow with Xcode Cloud',
-  firstNotice: '<p><b>This doesn\'t work yet.</b> Xcode Cloud needs a build script that is <a href="https://github.com/loopandlearn/LoopFollow/pull/898">proposed for LoopFollow</a> but not added yet. We have tried it once with that script, and LoopFollow reached TestFlight.</p>',
+  firstNotice: '<p><b>This is an early test, and only the <code>dev</code> branch works for now.</b> LoopFollow\'s released version doesn\'t have the build script yet. We have finished this once, and LoopFollow reached TestFlight.</p>\n<ul><li><b>New copy:</b> in step 2, turn off <b>Copy the main branch only</b>.</li><li><b>Copy you already have:</b> open its <b>dev</b> branch on GitHub and tap <b>Sync fork</b>.</li><li><b>Both:</b> choose <b>dev</b> in step 4 and again in step 5.</li></ul>',
   firstWho: '<p><b>This works whether or not you have built LoopFollow before.</b> It adds only what your Apple account is missing. It doesn\'t cover LoopFollow_Second or LoopFollow_Third.</p>\n<p><b>If you already build LoopFollow with GitHub</b>, turn that build off when you finish here. In your fork, open <b>Actions</b>, choose the build, tap the <b>...</b> menu, and choose <b>Disable workflow</b>. If you build both ways, both could use the same build number, and TestFlight would refuse the second one.</p>',
   firstBefore: '<p>To learn what LoopFollow does and how to set it up, read <a href="https://loopfollowdocs.org/">LoopFollowDocs</a>.</p>',
   groupName: 'LoopFollow App Group', group: 'group.com.${team}.LoopFollow', identifierPrefix: 'com.${team}.LoopFollow',
