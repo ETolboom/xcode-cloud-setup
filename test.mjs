@@ -14,11 +14,14 @@ const developer = {
   identifiers: { mark: 'new', name: 'Loop', main: 'com.ABCDE12345.loopkit.Loop', group: 'group.com.ABCDE12345.loopkit.LoopGroup', needs: 'the App Group, Time Sensitive Notifications', caps: { '': 'APP_GROUPS,HEALTHKIT,NFC_TAG_READING,PUSH_NOTIFICATIONS,SIRIKIT,USERNOTIFICATIONS_TIMESENSITIVE', '.Loop-Intent-Extension': 'APP_GROUPS', '.statuswidget': 'APP_GROUPS', '.LoopWidgetExtension': 'APP_GROUPS', '.LoopWatch': '', '.LoopWatch.watchkitextension': 'HEALTHKIT,SIRIKIT' } },
   'follow-identifiers': { mark: 'follow', name: 'LoopFollow', main: 'com.ABCDE12345.LoopFollow', group: 'group.com.ABCDE12345.LoopFollow', needs: 'the App Group', caps: { '': 'APP_GROUPS,PUSH_NOTIFICATIONS', '.LoopFollowLAExtension': 'APP_GROUPS', '.LoopFollowNotificationService': 'APP_GROUPS', '.watchkitapp': 'APP_GROUPS', '.watchkitapp.widgets': 'APP_GROUPS' } },
 };
-const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
+// The Loop page again, with automatic updates offered, which the published pages do not do yet.
+expected.automatic = { ...expected.loop, automatic: true };
+const source = key => key === 'automatic' ? readFileSync(new URL('bookmarklet-loop.txt', import.meta.url), 'utf8').replace(encodeURIComponent('AUTOMATIC = false'), encodeURIComponent('AUTOMATIC = true')) : readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8');
+const bookmark = key => source(key).replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, groups = null;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, groups = null, counter = 58;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -54,9 +57,10 @@ function page(mark, app) {
     if (p === '/onboarding-preflight-v2') return reply(200, { issues: mode === 'issues' ? ['bad'] : [] });
     if (p === '/onboard-target') { product = {}; return reply(200, { onboard_result: { target_id: 'abc-0' } }); }
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
-    if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
+    if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm', default_timezone: { id: 'UTC' } });
     if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { content: { actions: [{ action_type: 'build' }] } } : { id: 'w', metadata: {}, content: flow });
     if (m === 'PUT' && p.includes('/workflows-v15/')) { flow = body; return reply(200); }
+    if (m === 'GET' && p.endsWith('/next-build-number')) return reply(200, { next_build_number: counter });
     if (p.includes('/next-build-number') && !(Number(p.split('=')[1]) > 1)) return reply(400, { message: 'The build number must be greater than 1.' });
     if (p.endsWith('/distribution-setup') && ['noapp', 'company'].includes(mode) && !appMade) return reply(409, { message: 'Cannot register the product' });
     if (p.endsWith('/distribution-setup')) { product.linked = true; return reply(200); }
@@ -107,6 +111,25 @@ function page(mark, app) {
       await look([G('a', false), G('b', false)]); ok('never picks between groups', /add the build there/.test(text()) && buttons()[4].hidden && made().length === 0 && !buttons()[3].hidden);
       await look([G('g1')]); failOnce = 'workflows-v15'; await click(4); ok('explains adding a build by hand', /HTTP 500/.test(text()) && /add the build there/.test(text()) && !flow.post_actions.length && !buttons()[3].hidden);
       await scenario('ok'); tester = true; groups = [G('g1')]; fill(); await click(0); await click(1); ok('a new setup connects the group', /your group gets every build/.test(text()) && sent() === 'g1' && flow.actions[0].id === flow.post_actions[0].deployment_config.archive_action_id);
+      const go = async (script, b = 'main') => { window.SHORTCUT = { name: 'me', branch: b, script }; await scenario('exists'); tester = true; groups = [G('g1')]; await click(0); }, NEW = '#!/bin/sh LOOP_AUTO_UPDATE';
+      await go(NEW);
+      if (!app.automatic) ok('does not offer automatic updates', buttons()[5].hidden && !/Automatic updates/.test(text()));
+      else {
+        ok('offers automatic updates, changes nothing', /Automatic updates: off/.test(text()) && /Turn on/.test(buttons()[5].textContent) && !buttons()[5].hidden && made().length === 0);
+        counter = 20; const before = JSON.stringify(flow); await click(5); counter = 58; const w = flow.start_conditions.scheduled_branch, vars = flow.environment_variables;
+        ok('builds that branch weekly', w.source.patterns.map(p => p.pattern + p.is_prefix).join() === 'mainfalse' && !w.source.is_all_match && w.schedule.frequency === 'weekly' && w.schedule.schedule.days.join() === 'sunday' && w.schedule.schedule.timezone.id === 'UTC');
+        ok('every build uses the latest', vars.length === 2 && vars[0].id === 'v' && vars[1].name === 'LOOP_AUTO_UPDATE' && vars[1].value.plaintext === '1' && /^[0-9a-f-]{36}$/.test(vars[1].id));
+        const { start_conditions: { scheduled_branch, ...starts }, environment_variables, ...rest } = flow, { start_conditions, environment_variables: v0, ...was } = old();
+        ok('keeps the rest', JSON.stringify([starts, rest]) === JSON.stringify([start_conditions, was]) && made().length === 2); ok('raises the build number first', /next_build_number=58$/.test(made()[0].p)); ok('says who gets it', /every phone that uses your TestFlight/.test(text()));
+        calls.length = 0; await click(0); ok('sees that they are on', /Automatic updates: on/.test(text()) && /Turn off/.test(buttons()[5].textContent) && made().length === 0);
+        await click(5); ok('turns them off again, and warns', JSON.stringify(flow) === before && /may be older/.test(text()));
+        flow.start_conditions.scheduled_branch = { mine: 1 }; const own = JSON.stringify(flow); await click(0); await click(5); ok("leaves someone's own schedule alone", /did not set up/.test(text()) && JSON.stringify(flow) === own);
+        await go('#!/bin/sh'); ok('needs the new build script', buttons()[5].hidden && /older build script/.test(text()) && !buttons()[3].hidden);
+        await go(NEW, 'dev'); await click(5); ok('works for dev', flow.start_conditions.scheduled_branch.source.patterns[0].pattern === 'dev');
+        await go(NEW, 'mine'); ok('not offered for other branches', buttons()[5].hidden && !/Automatic updates/.test(text()));
+        delete window.SHORTCUT; await scenario('exists'); fill(); await click(0); ok('the bookmark explains', buttons()[5].hidden && /with the shortcut/.test(text()));
+      }
+      delete window.SHORTCUT;
       await scenario('halfway'); fill(); await click(0); ok('notices a half-finished setup', /stopped halfway/.test(text()) && made().length === 0 && !buttons()[1].hidden && buttons()[3].hidden);
       await click(1); ok('finishes it without linking again', /Done\./.test(text()) && flow.actions[0].action_type === 'archive' && !made().some(x => /onboard-target|distribution-setup|builds/.test(x.p)));
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {

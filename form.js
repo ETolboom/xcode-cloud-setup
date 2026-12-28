@@ -5,6 +5,7 @@
   const HOST = 'appstoreconnect.apple.com';
   const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
   const FIRST_TIME = {{firstTime}}; // may create the app and a TestFlight group; identifiers.js has done the part before it
+  const AUTOMATIC = {{automatic}}; // offer automatic updates, which need LOOP_AUTO_UPDATE in the app's build script
   if (FIRST_TIME && location.hostname === 'developer.apple.com') return;
 
   // What the shortcut asked for and found on GitHub. The bookmark has none of this.
@@ -93,6 +94,33 @@
       deployment_config: { ...mine?.deployment_config, archive_action_id: archive, testflight_deployment_ids: { beta_tester_ids: [], ...ids, beta_group_ids: [...new Set([...has, ...groups])] } } };
     await api('PUT', path, { ...content, post_actions: mine ? posts.map(a => a === mine ? post : a) : [...posts, post] });
     return true;
+  }
+
+  // Xcode Cloud counts by itself and doesn't see GitHub's builds, and TestFlight refuses a number it has seen. Only ever raises the number.
+  async function raiseNumber({ base, product, bundle }, log) {
+    const path = `${base}/products/${product}/next-build-number`, highest = await highestBuild(bundle), next = (await api('GET', path).catch(() => null))?.next_build_number;
+    if (highest === null || !next) { log('Could not compare build numbers. If you have built with GitHub since your last Xcode Cloud build, TestFlight may refuse the next one.'); return; }
+    if (next > highest) return;
+    await api('PUT', `${path}?next_build_number=${highest + 1}`);
+    log(`Next build number: raised to ${highest + 1}`);
+  }
+
+  // Automatic updates are a weekly schedule, and a variable that makes every build of the workflow use LoopKit's latest code.
+  // Returns the branch they are on for, or ''. With `on`, turns them on for the plan's branch or off, and keeps the rest of the workflow.
+  const LATEST = 'LOOP_AUTO_UPDATE';
+  async function automatic({ base, product, branch }, on) {
+    const path = `${base}/products/${product}/workflows-v15/${workflowID(product)}`, content = need((await api('GET', path))?.content, 'workflow');
+    const all = need(content.environment_variables, 'list of variables'), { scheduled_branch: weekly, ...starts } = need(content.start_conditions, 'start conditions');
+    const others = all.filter(v => v.name !== LATEST), ours = others.length < all.length, now = ours && weekly ? weekly.source?.patterns?.[0]?.pattern || '' : '';
+    if (on === undefined) return now;
+    if (weekly && !ours) throw new Error('this workflow already has a schedule that this form did not set up');
+    if (on) {
+      const timezone = need((await api('GET', `${base}/configuration-options-v9`))?.default_timezone, 'time zone');
+      starts.scheduled_branch = { source: { kind: 'branch', is_all_match: false, patterns: [{ pattern: branch, is_prefix: false }] }, schedule: { frequency: 'weekly', schedule: { days: ['sunday'], hour: 3, minute: 0, timezone } } };
+      others.push({ id: uuid(), name: LATEST, value: { plaintext: '1' } });
+    }
+    await api('PUT', path, { ...content, start_conditions: starts, environment_variables: others });
+    return on ? branch : '';
   }
 
   // Puts the signed-in person in a TestFlight group that gets every build. The address stays between this page and Apple.
@@ -259,20 +287,21 @@
   const testerButton = el('button', BUTTON, { textContent: 'Add me to TestFlight', hidden: true });
   const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
   const groupButton = el('button', BUTTON, { textContent: 'Send builds to my TestFlight group', hidden: true });
+  const automaticButton = el('button', BUTTON, { hidden: true });
   const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
   const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
     el('div', 'max-width:520px;margin:0 auto', {},
       el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for {{name}}' }),
       el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
       field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField, nameField, companyField,
-      checkButton, goButton, testerButton, buildButton, groupButton, close, output));
+      checkButton, goButton, testerButton, buildButton, groupButton, automaticButton, close, output));
   document.body.append(panel);
   frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
 
   const log = (text, color = '#111', href) => output.append(el('div', `color:${color}`, {}, href ? el('a', 'font-weight:600;color:inherit', { href, target: '_blank', rel: 'noopener', textContent: text }) : text));
   let teams = [], plan = null, made = null, busy = false;
-  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, groupButton, close]) e.disabled = on; };
-  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = groupButton.hidden = true; };
+  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, groupButton, automaticButton, close]) e.disabled = on; };
+  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = groupButton.hidden = automaticButton.hidden = true; };
   const BY_HAND = 'Add yourself by hand: close this form, open your app, choose TestFlight, then tap + next to Internal Testing.';
   const GROUP_BY_HAND = 'After each build, open your app in App Store Connect, choose TestFlight, open your group under Internal Testing, and add the build there.';
   const connectGroups = async (ready, extra) => { await sendToGroups(ready, true, extra); log('TestFlight: your group gets every build', '#1a7f37'); };
@@ -295,6 +324,18 @@
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
   };
+  const offerAutomatic = async ready => {
+    if (!AUTOMATIC) return;
+    try {
+      ready.automatic = await automatic(ready);
+      if (ready.automatic) log(`Automatic updates: on. Every build uses LoopKit's latest ${ready.automatic}, and one starts every Sunday.`);
+      else if (!['main', 'dev'].includes(ready.branch)) return;
+      else if (!ready.hasScript) { log('Automatic updates: off. To turn them on, open this form with the shortcut, so it can check your fork.'); return; }
+      else if (!given.script.includes(LATEST)) { log('Automatic updates: off. Your fork has an older build script. Sync your fork, then run the shortcut again to turn them on.'); return; }
+      else log(`Automatic updates: off. If you turn them on, Apple builds LoopKit's latest ${ready.branch} every Sunday, and you don't have to sync your fork.`);
+      automaticButton.textContent = ready.automatic ? 'Turn off automatic updates' : 'Turn on automatic updates'; automaticButton.hidden = false;
+    } catch (error) { log(`Could not look up automatic updates (${error.message}).`); }
+  };
   for (const e of [team, repo, branch, last, appName, company]) e.addEventListener('input', reset);
   const run = async work => {
     if (busy) return; lock(true); output.replaceChildren();
@@ -312,13 +353,13 @@
     reset();
     if (!teams[team.value]) throw new Error('Choose a team.');
     plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/{{fork}}'), branch: branch.value.trim(), lastBuild: last.value.trim(), appName: appName.value.trim(), company: company.value.trim() }, log, made);
-    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); await offerBuild(plan); return; }
+    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); await offerBuild(plan); await offerAutomatic(plan); return; }
     log('Everything needed is there. Nothing has been created yet.', '#1a7f37'); goButton.hidden = false;
   });
   goButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current) return;
     const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
-    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true);
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true); await offerAutomatic(ready);
   });
   testerButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.app) return;
@@ -338,6 +379,15 @@
     await startBuild(current);
     log('Build started. {{buildTime}}', '#1a7f37');
     log('To follow it, close this form and choose Xcode Cloud in the menu at the top left.');
+  });
+  automaticButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current?.ready) return;
+    if (!current.automatic) await raiseNumber(current, log);
+    if (await automatic(current, !current.automatic)) {
+      log(`Automatic updates are on. Apple builds LoopKit's latest ${current.branch} every Sunday. Builds you start by hand use it too.`, '#1a7f37');
+      log('This makes a new version for every phone that uses your TestFlight. To choose when each phone installs it, turn off Automatic Updates for {{name}} in TestFlight on that phone.');
+    } else log('Automatic updates are off. Builds now use your fork as it is, which may be older than the {{name}} you are running. Sync your fork before you start a build.', '#1a7f37');
+    plan = current; buildButton.hidden = false;
   });
   close.onclick = () => panel.remove();
   run(async () => {
