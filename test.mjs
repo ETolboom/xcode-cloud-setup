@@ -1,5 +1,5 @@
 // Serves a stand-in for App Store Connect that runs the real bookmarklet and drives it. Prints the results the page posts back.
-// node test.mjs [port]; then open http://localhost:PORT/loop http://localhost:PORT/trio, /new and /identifiers in the browser under test. Nothing here contacts Apple or GitHub.
+// node test.mjs [port]; then open http://localhost:PORT/loop http://localhost:PORT/trio, /new, /follow, /identifiers and /follow-identifiers in the browser under test. Nothing here contacts Apple or GitHub.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 // Written out here, not taken from apps.mjs, so a wrong value there fails.
@@ -8,9 +8,17 @@ const expected = {
   trio: { name: 'Trio', fork: 'Trio', bundle: 'org.nightscout.ABCDE12345.trio', container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', variables: {} },
 };
 expected.new = { ...expected.loop, firstTime: true };
+expected.follow = { name: 'LoopFollow', fork: 'LoopFollow', bundle: 'com.ABCDE12345.LoopFollow', container: 'LoopFollow.xcworkspace', scheme: 'LoopFollow', minIOS: '18.0', variables: {}, firstTime: true };
+expected.trionew = { ...expected.trio, firstTime: true };
+// The page for Apple's developer site, and what each identifier must have there.
+const developer = {
+  identifiers: { mark: 'new', name: 'Loop', main: 'com.ABCDE12345.loopkit.Loop', group: 'group.com.ABCDE12345.loopkit.LoopGroup', needs: 'the App Group, Time Sensitive Notifications', caps: { '': 'APP_GROUPS,HEALTHKIT,NFC_TAG_READING,PUSH_NOTIFICATIONS,SIRIKIT,USERNOTIFICATIONS_TIMESENSITIVE', '.Loop-Intent-Extension': 'APP_GROUPS', '.statuswidget': 'APP_GROUPS', '.LoopWidgetExtension': 'APP_GROUPS', '.LoopWatch': '', '.LoopWatch.watchkitextension': 'HEALTHKIT,SIRIKIT' } },
+  'trionew-identifiers': { mark: 'trionew', name: 'Trio', main: 'org.nightscout.ABCDE12345.trio', group: 'group.org.nightscout.ABCDE12345.trio.trio-app-group', needs: 'the App Group, Time Sensitive Notifications', caps: { '': 'APP_GROUPS,HEALTHKIT,NFC_TAG_READING,PUSH_NOTIFICATIONS,USERNOTIFICATIONS_TIMESENSITIVE', '.watchkitapp': 'APP_GROUPS,HEALTHKIT', '.watchkitapp.TrioWatchComplication': 'APP_GROUPS', '.LiveActivity': '' } },
+  'follow-identifiers': { mark: 'follow', name: 'LoopFollow', main: 'com.ABCDE12345.LoopFollow', group: 'group.com.ABCDE12345.LoopFollow', needs: 'the App Group', caps: { '': 'APP_GROUPS,PUSH_NOTIFICATIONS', '.LoopFollowLAExtension': 'APP_GROUPS', '.LoopFollowNotificationService': 'APP_GROUPS', '.watchkitapp': 'APP_GROUPS', '.watchkitapp.widgets': 'APP_GROUPS' } },
+};
 const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
-const onDeveloperSite = () => readFileSync(new URL('bookmarklet-new.txt', import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
+const onDeveloperSite = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
   const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, counter = 58;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
@@ -81,7 +89,7 @@ function page(mark, app) {
       ok('workflow variables', [c[1], c[4]].every(x => x.body.environment_variables.every(v => /^[0-9a-f-]{36}$/.test(v.id)) && JSON.stringify(Object.fromEntries(x.body.environment_variables.map(v => [v.name, v.value.plaintext]))) === JSON.stringify(app.variables)));
       ok('names the app', $().querySelector('h2').textContent === 'Set up Xcode Cloud for ' + app.name);
       await scenario('ok'); fill('me'); await click(0); ok('username alone means the usual fork', calls.some(x => x.body.git_remote_url === `https://github.com/me/${app.fork}.git`));
-      for (const [m, re] of [['noapp', app.firstTime ? /You have no Loop app yet/ : /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
+      for (const [m, re] of [['noapp', app.firstTime ? new RegExp(`You have no ${app.name} app yet`) : /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
         await scenario(m); fill(); await click(0); ok(m, re.test(text()) && made().length === 0 && buttons()[1].hidden);
       }
       await scenario('exists'); fill(); await click(0);
@@ -127,10 +135,10 @@ function page(mark, app) {
       if (app.firstTime) {
         const name = v => { const e = $().querySelectorAll('input')[3]; if (v) { e.value = v; e.dispatchEvent(new Event('input')); } return e.value; };
         const group = () => calls.filter(c => /beta/.test(c.p));
-        await scenario('noapp'); fill(); await click(0); ok('suggests an app name', name() === 'Loop ABCDE12345' && $().querySelectorAll('label')[4].style.display === 'block');
-        await click(0); ok('check still creates nothing', made().length === 0 && /will be created as Loop ABCDE12345/.test(text()) && !buttons()[1].hidden);
+        await scenario('noapp'); fill(); await click(0); ok('suggests an app name', name() === app.name + ' ABCDE12345' && $().querySelectorAll('label')[4].style.display === 'block');
+        await click(0); ok('check still creates nothing', made().length === 0 && text().includes(`will be created as ${app.name} ABCDE12345`) && !buttons()[1].hidden);
         await click(1); const d = made().find(x => x.p.endsWith('/distribution-setup'))?.body;
-        ok('creates the app', d?.app_name === 'Loop ABCDE12345' && d.bundle_id === app.bundle && d.sku && d.primary_locale === 'en-US' && made()[0].p === '/iris/v1/apps' && made()[0].body.data.attributes.bundleId === app.bundle && /App: created/.test(text()) && !made().some(x => /next_build_number/.test(x.p)) && flow.actions[0].action_type === 'archive' && /Done\./.test(text()));
+        ok('creates the app', d?.app_name === app.name + ' ABCDE12345' && d.bundle_id === app.bundle && d.sku && d.primary_locale === 'en-US' && made()[0].p === '/iris/v1/apps' && made()[0].body.data.attributes.bundleId === app.bundle && /App: created/.test(text()) && !made().some(x => /next_build_number/.test(x.p)) && flow.actions[0].action_type === 'archive' && /Done\./.test(text()));
         ok('offers TestFlight, does not do it', !buttons()[2].hidden && !buttons()[3].hidden && group().length === 0);
         await click(2); ok('adds only this person', group().length === 2 && group()[0].body.data.attributes.isInternalGroup && group()[0].body.data.relationships.app.data.id === '9' && group()[1].body.data.attributes.email === 'someone@example.com' && /you are in the group/.test(text()) && !buttons()[3].hidden && buttons()[2].hidden);
         await click(0); ok('group is offered once', buttons()[2].hidden && !buttons()[3].hidden);
@@ -151,8 +159,8 @@ function page(mark, app) {
   })();
 }
 // Stand-in for Apple's developer site: refuses changes without the latest token, as Apple does.
-function devPage(mark) {
-  const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name), T = 'ABCDE12345', main = `com.${T}.loopkit.Loop`;
+function devPage(mark, app) {
+  const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name), T = 'ABCDE12345', main = app.main, count = Object.keys(app.caps).length, isReady = () => text().includes(`ready for ${app.name}.`);
   let ids, groups, writes, failOnce, signedOut, n = 0, token = '0';
   const reply = (s, b) => { token = String(++n); return new Response(b === undefined ? null : JSON.stringify(b), { status: s, headers: { csrf: token, csrf_ts: 't' + token } }); };
   const real = window.fetch; window.alert = m => out.push('FAIL alert ' + m);
@@ -181,27 +189,27 @@ function devPage(mark) {
   (async () => {
     try {
       signedOut = false; await start(); ok('App Store Connect form stays away', !document.getElementById('loop-xcc'));
-      await click(0); ok('check creates nothing', writes.length === 0 && (text().match(/missing/g) || []).length === 7 && !b()[1].hidden);
+      await click(0); ok('check creates nothing', writes.length === 0 && (text().match(/missing/g) || []).length === count + 1 && !b()[1].hidden);
       await click(1); const caps = s => Object.keys(ids.find(i => i.identifier === main + s).caps).filter(c => c !== 'IN_APP_PURCHASE').sort().join();
-      ok('App Group', groups.length === 1 && groups[0].identifier === `group.com.${T}.loopkit.LoopGroup`);
-      ok('six identifiers', ids.length === 6 && caps('') === 'APP_GROUPS,HEALTHKIT,NFC_TAG_READING,PUSH_NOTIFICATIONS,SIRIKIT,USERNOTIFICATIONS_TIMESENSITIVE' && ['.Loop-Intent-Extension', '.statuswidget', '.LoopWidgetExtension'].every(s => caps(s) === 'APP_GROUPS') && caps('.LoopWatch') === '' && caps('.LoopWatch.watchkitextension') === 'HEALTHKIT,SIRIKIT');
-      ok('linked to the App Group', ids.every(i => !i.caps.APP_GROUPS || i.caps.APP_GROUPS.join() === 'G0')); ok('says what is next', /ready for Loop\. Next, open App Store Connect/.test(text()));
-      const before = writes.length; await click(0); ok('a second check finds nothing to do', /ready for Loop/.test(text()) && b()[1].hidden && writes.length === before);
+      ok('App Group', groups.length === 1 && groups[0].identifier === app.group);
+      ok('every identifier', ids.length === count && Object.entries(app.caps).every(([s, c]) => caps(s) === c));
+      ok('linked to the App Group', ids.every(i => !i.caps.APP_GROUPS || i.caps.APP_GROUPS.join() === 'G0')); ok('says what is next', text().includes(`ready for ${app.name}. Next, open App Store Connect`));
+      const before = writes.length; await click(0); ok('a second check finds nothing to do', isReady() && b()[1].hidden && writes.length === before);
       const mine = { id: 'X1', identifier: main, name: 'My own name', caps: { APP_GROUPS: ['OTHER'], HEALTHKIT: [], SIRIKIT: [], PUSH_NOTIFICATIONS: [], NFC_TAG_READING: [], ICLOUD: [] } }, stranger = { id: 'X2', identifier: 'com.other.app', name: 'Other', caps: {} };
-      await start([mine, stranger], [{ identifier: 'group.other', applicationGroup: 'OTHER' }]); await click(0); ok('names what is missing', /Loop: needs the App Group, Time Sensitive Notifications/.test(text())); await click(1);
-      ok('adds to an existing identifier and keeps the rest', mine.caps.APP_GROUPS.join() === 'OTHER,G1' && 'USERNOTIFICATIONS_TIMESENSITIVE' in mine.caps && 'ICLOUD' in mine.caps && mine.name === 'My own name' && ids.length === 7);
+      await start([mine, stranger], [{ identifier: 'group.other', applicationGroup: 'OTHER' }]); await click(0); ok('names what is missing', text().split('\n').some(l => l.trim() === `${app.name}: needs ${app.needs}`)); await click(1);
+      ok('adds to an existing identifier and keeps the rest', mine.caps.APP_GROUPS.join() === 'OTHER,G1' && app.caps[''].split(',').every(c => c in mine.caps) && 'ICLOUD' in mine.caps && mine.name === 'My own name' && ids.length === count + 1);
       ok('leaves other apps alone', !Object.keys(stranger.caps).length && !writes.some(w => w.p.includes('X2') || w.how === 'DELETE' || /delete/i.test(w.p)));
-      for (const how of ['POST', 'PATCH']) { await start(); await click(0); failOnce = how; await click(1); const stopped = /Stopped.*HTTP 500/.test(text()); await click(0); await click(1); ok(`continues after ${how} fails`, stopped && ids.length === 6 && groups.length === 1 && /ready for Loop/.test(text())); }
+      for (const how of ['POST', 'PATCH']) { await start(); await click(0); failOnce = how; await click(1); const stopped = /Stopped.*HTTP 500/.test(text()); await click(0); await click(1); ok(`continues after ${how} fails`, stopped && ids.length === count && groups.length === 1 && isReady()); }
       signedOut = true; await start(); ok('signed out', /signed out/.test(text()) && !/Check again/.test(text()));
       signedOut = false; await start(); await click(0);
     } catch (e) { out.push('FAIL ' + e.stack); }
-    real('/result', { method: 'POST', body: "Apple's developer site, " + navigator.userAgent + '\n' + out.join('\n') + '\n' + (document.documentElement.scrollWidth <= innerWidth ? 'pass' : 'FAIL') + ' fits width ' + innerWidth });
+    real('/result', { method: 'POST', body: `Apple's developer site for ${app.name}, ` + navigator.userAgent + '\n' + out.join('\n') + '\n' + (document.documentElement.scrollWidth <= innerWidth ? 'pass' : 'FAIL') + ' fits width ' + innerWidth });
   })();
 }
-const devHtml = () => `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><body><script>(${devPage})(${JSON.stringify(onDeveloperSite()).replace(/</g, '\\u003c')})</script>`;
+const devHtml = key => `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><body><script>(${devPage})(${JSON.stringify(onDeveloperSite(developer[key].mark)).replace(/</g, '\\u003c')}, ${JSON.stringify(developer[key])})</script>`;
 const html = key => `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><body><script>(${page})(${JSON.stringify(bookmark(key)).replace(/</g, '\\u003c')}, ${JSON.stringify(expected[key])})</script>`;
 createServer((q, s) => {
   if (q.url === '/result') { let b = ''; q.on('data', d => b += d).on('end', () => { console.log(b + '\n'); s.end(); }); return; }
   const key = q.url.slice(1); s.setHeader('content-type', 'text/html; charset=utf-8');
-  s.end(key === 'identifiers' ? devHtml() : expected[key] ? html(key) : [...Object.keys(expected), 'identifiers'].map(k => `<p><a href="/${k}">${k}</a>`).join(''));
+  s.end(developer[key] ? devHtml(key) : expected[key] ? html(key) : [...Object.keys(expected), ...Object.keys(developer)].map(k => `<p><a href="/${k}">${k}</a>`).join(''));
 }).listen(Number(process.argv[2] || 8765), 'localhost');
