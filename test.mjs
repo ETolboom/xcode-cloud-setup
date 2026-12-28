@@ -127,6 +127,12 @@ function page(mark, app) {
         await go('#!/bin/sh'); ok('needs the new build script', buttons()[5].hidden && /older build script/.test(text()) && !buttons()[3].hidden);
         await go(NEW, 'dev'); await click(5); ok('works for dev', flow.start_conditions.scheduled_branch.source.patterns[0].pattern === 'dev');
         await go(NEW, 'mine'); ok('not offered for other branches', buttons()[5].hidden && !/Automatic updates/.test(text()));
+        const fresh = async (script, b) => { window.SHORTCUT = { name: 'me', branch: b, script }; await scenario('ok'); tester = true; groups = [G('g1')]; await click(0); }, isOn = () => flow.start_conditions.scheduled_branch?.source.patterns[0].pattern + flow.environment_variables.filter(v => v.name === 'LOOP_AUTO_UPDATE').length;
+        await fresh(NEW, 'main'); ok('says a new setup will have them on', /Automatic updates will be on/.test(text()) && made().length === 0);
+        await click(1); ok('a new setup has them on', isOn() === 'main1' && sent() === 'g1' && /Automatic updates: on/.test(text()) && /every phone that uses your TestFlight/.test(text()) && /Turn off/.test(buttons()[5].textContent) && !buttons()[3].hidden && !made().some(x => x.p.includes('/builds/')));
+        await click(5); ok('and can turn them off', !flow.start_conditions.scheduled_branch && !flow.environment_variables.some(v => v.name === 'LOOP_AUTO_UPDATE') && sent() === 'g1');
+        await fresh(NEW, 'dev'); await click(1); ok('also for dev', isOn() === 'dev1');
+        for (const [script, b] of [['#!/bin/sh', 'main'], [NEW, 'mine']]) { await fresh(script, b); const quiet = !/will be on/.test(text()); await click(1); ok(`sets up without them: ${b}, ${script.length > 9 ? 'new' : 'old'} script`, quiet && /Done\./.test(text()) && !flow.start_conditions.scheduled_branch && !buttons()[3].hidden); }
         delete window.SHORTCUT; await scenario('exists'); fill(); await click(0); ok('the bookmark explains', buttons()[5].hidden && /with the shortcut/.test(text()));
       }
       delete window.SHORTCUT;

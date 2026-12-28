@@ -324,17 +324,21 @@
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
   };
-  const offerAutomatic = async ready => {
+  const canUpdate = plan => AUTOMATIC && ['main', 'dev'].includes(plan.branch) && plan.hasScript && given.script.includes(LATEST);
+  const SHARED = 'Each one is a new version for every phone that uses your TestFlight. To choose when each phone installs it, turn off Automatic Updates for {{name}} in TestFlight on that phone.';
+  // A new setup gets automatic updates. For one that exists, people choose.
+  const offerAutomatic = async (ready, isNew) => {
     if (!AUTOMATIC) return;
     try {
       ready.automatic = await automatic(ready);
+      if (isNew && !ready.automatic && canUpdate(ready)) { ready.automatic = await automatic(ready, true); log(SHARED); }
       if (ready.automatic) log(`Automatic updates: on. Every build uses LoopKit's latest ${ready.automatic}, and one starts every Sunday.`);
       else if (!['main', 'dev'].includes(ready.branch)) return;
       else if (!ready.hasScript) { log('Automatic updates: off. To turn them on, open this form with the shortcut, so it can check your fork.'); return; }
       else if (!given.script.includes(LATEST)) { log('Automatic updates: off. Your fork has an older build script. Sync your fork, then run the shortcut again to turn them on.'); return; }
       else log(`Automatic updates: off. If you turn them on, Apple builds LoopKit's latest ${ready.branch} every Sunday, and you don't have to sync your fork.`);
       automaticButton.textContent = ready.automatic ? 'Turn off automatic updates' : 'Turn on automatic updates'; automaticButton.hidden = false;
-    } catch (error) { log(`Could not look up automatic updates (${error.message}).`); }
+    } catch (error) { log(`Could not ${isNew ? 'turn on' : 'look up'} automatic updates (${error.message}).${isNew ? ' Tap Check to try again.' : ''}`); }
   };
   for (const e of [team, repo, branch, last, appName, company]) e.addEventListener('input', reset);
   const run = async work => {
@@ -354,12 +358,14 @@
     if (!teams[team.value]) throw new Error('Choose a team.');
     plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/{{fork}}'), branch: branch.value.trim(), lastBuild: last.value.trim(), appName: appName.value.trim(), company: company.value.trim() }, log, made);
     if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); await offerBuild(plan); await offerAutomatic(plan); return; }
-    log('Everything needed is there. Nothing has been created yet.', '#1a7f37'); goButton.hidden = false;
+    log('Everything needed is there. Nothing has been created yet.', '#1a7f37');
+    if (canUpdate(plan)) log(`Automatic updates will be on: Apple builds LoopKit's latest ${plan.branch} every Sunday, without changing your fork. You can turn them off after setup.`);
+    goButton.hidden = false;
   });
   goButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current) return;
     const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
-    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true); await offerAutomatic(ready);
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true); await offerAutomatic(ready, true);
   });
   testerButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.app) return;
@@ -385,7 +391,7 @@
     if (!current.automatic) await raiseNumber(current, log);
     if (await automatic(current, !current.automatic)) {
       log(`Automatic updates are on. Apple builds LoopKit's latest ${current.branch} every Sunday. Builds you start by hand use it too.`, '#1a7f37');
-      log('This makes a new version for every phone that uses your TestFlight. To choose when each phone installs it, turn off Automatic Updates for {{name}} in TestFlight on that phone.');
+      log(SHARED);
     } else log('Automatic updates are off. Builds now use your fork as it is, which may be older than the {{name}} you are running. Sync your fork before you start a build.', '#1a7f37');
     plan = current; buildButton.hidden = false;
   });
