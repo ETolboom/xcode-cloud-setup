@@ -16,6 +16,7 @@ section { border-top: 1px solid var(--line); padding: 20px 0; }
 p { margin: 0 0 12px; } ol, ul { margin: 0 0 12px; padding-left: 24px; }
 .button { display: block; width: 100%; border: 0; border-radius: 12px; padding: 14px; background: var(--accent); color: #fff; font: 600 17px system-ui; text-align: center; text-decoration: none; }
 textarea { width: 100%; height: 70px; font: 12px ui-monospace, monospace; margin: 8px 0 12px; }
+.notice { border: 2px solid #d9822b; border-radius: 12px; padding: 14px 14px 2px; margin: 0 0 16px; }
 details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-weight: 600; }
 </style>
 </head>
@@ -88,6 +89,7 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 <summary>Is this safe?</summary>
 <p>The shortcut asks GitHub whether your fork is ready, then works only on App Store Connect, in your own browser. It never sees your password, and it sends nothing to us. It uses calls Apple hasn't published, so Apple could change them and it could stop working.</p>
 </details>
+<p>Do you use Trio? See <a href="trio/">Build Trio with Xcode Cloud</a>.</p>
 <script>
 document.getElementById('copy').onclick = async e => {
   const text = document.getElementById('text');

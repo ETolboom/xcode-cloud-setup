@@ -1,9 +1,9 @@
-// Sets up Xcode Cloud for a Loop fork from a signed-in App Store Connect page. No Mac or Xcode needed.
+// Sets up Xcode Cloud for a {{name}} fork from a signed-in App Store Connect page. No Mac or Xcode needed.
 // It runs inside the page, so the sign-in never leaves the browser. "Check" creates nothing.
 // The calls are the ones Xcode makes, found by EJM0 (nightscout/Trio#1914). Apple does not document them and can change them.
 (() => {
   const HOST = 'appstoreconnect.apple.com';
-  const NAME = 'Loop', CONTAINER = 'LoopWorkspace.xcworkspace', SCHEME = 'LoopWorkspace', MIN_IOS = '17.6';
+  const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
 
   // What the shortcut asked for and found on GitHub. The bookmark has none of this.
   const given = typeof SHORTCUT === 'undefined' ? {} : SHORTCUT;
@@ -61,10 +61,10 @@
   async function check({ team, repo, branch, lastBuild }, log, madeProduct) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Enter your GitHub username. If you renamed your fork, enter username/name-of-fork.');
     if (!branch) throw new Error('Enter the branch to build.');
-    const base = '/teams/' + need(team.id, 'team ID'), bundle = `com.${team.wwdr_team_id}.loopkit.Loop`;
+    const base = '/teams/' + need(team.id, 'team ID'), bundle = `{{bundle}}`;
 
-    const asked = repo === `${given.name}/LoopWorkspace` && branch === given.branch; // the fields may have been changed since
-    if (asked && given.script === 'Not Found') throw new Error(`GitHub has no build script in ${repo}, branch ${branch}, so a build would fail. Make sure the username and branch are right. If they are, sync your fork. Then close this form and run the shortcut again.`);
+    const asked = repo === `${given.name}/{{fork}}` && branch === given.branch; // the fields may have been changed since
+    if (asked && given.script === 'Not Found') throw new Error(`GitHub has no build script in ${repo}, branch ${branch}, so a build would fail. {{noScript}} Then close this form and run the shortcut again.`);
     const hasScript = asked && given.script.startsWith('#!');
     if (hasScript) log('Build script: found in your fork');
 
@@ -132,7 +132,7 @@
       // Only by hand: syncing the fork must not start a build, because TestFlight can install it by itself.
       start_conditions: {
         manual: { branch: { branch: { kind: 'branch', is_all_match: true, patterns: [] } } } },
-      post_actions: [], product_environment_variables: [], environment_variables: [] };
+      post_actions: [], product_environment_variables: [], environment_variables: {{variables}} };
     const path = `${base}/products/${product}/workflows-v15/${workflowID(product)}`;
     await api('PUT', path, { ...flow, actions: [{ ...archive, action_type: 'build', default_name: 'Build - iOS',
       archive_config: { distribution_type: 'none' }, destination_config: { destination_type: 'any_iOS_device' } }] });
@@ -162,7 +162,7 @@
   const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
   const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
     el('div', 'max-width:520px;margin:0 auto', {},
-      el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for Loop' }),
+      el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for {{name}}' }),
       el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
       field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField,
       checkButton, goButton, buildButton, close, output));
@@ -192,7 +192,7 @@
   checkButton.onclick = () => run(async () => {
     reset();
     if (!teams[team.value]) throw new Error('Choose a team.');
-    plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/LoopWorkspace'), branch: branch.value.trim(), lastBuild: last.value.trim() }, log, made);
+    plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/{{fork}}'), branch: branch.value.trim(), lastBuild: last.value.trim() }, log, made);
     if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); offerBuild(plan); return; }
     log('Everything needed is there. Nothing has been created yet.', '#1a7f37'); goButton.hidden = false;
   });
@@ -204,7 +204,7 @@
   buildButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.ready) return;
     await startBuild(current);
-    log('Build started. It takes 15 to 30 minutes, then appears in TestFlight.', '#1a7f37');
+    log('Build started. {{buildTime}}', '#1a7f37');
     log('To follow it, close this form and choose Xcode Cloud in the menu at the top left.');
   });
   close.onclick = () => panel.remove();

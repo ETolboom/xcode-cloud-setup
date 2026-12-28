@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Build Loop with Xcode Cloud</title>
+<title>Build {{name}} with Xcode Cloud</title>
 <style>
 :root { color-scheme: light dark; --line: #8884; --accent: #0a63c9; --back: #fff; --text: #111; }
 @media (prefers-color-scheme: dark) { :root { --accent: #2f7fe0; --back: #111; --text: #f2f2f2; } }
@@ -16,32 +16,33 @@ section { border-top: 1px solid var(--line); padding: 20px 0; }
 p { margin: 0 0 12px; } ol, ul { margin: 0 0 12px; padding-left: 24px; }
 .button { display: block; width: 100%; border: 0; border-radius: 12px; padding: 14px; background: var(--accent); color: #fff; font: 600 17px system-ui; text-align: center; text-decoration: none; }
 textarea { width: 100%; height: 70px; font: 12px ui-monospace, monospace; margin: 8px 0 12px; }
+.notice { border: 2px solid #d9822b; border-radius: 12px; padding: 14px 14px 2px; margin: 0 0 16px; }
 details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-weight: 600; }
 </style>
 </head>
 <body>
-<h1>Build Loop with Xcode Cloud</h1>
-<p>Apple builds Loop for you and sends it to TestFlight. You do this setup once, on your iPhone. You don't need a Mac.</p>
-<p><b>This is for you if</b> you already build Loop with GitHub, so Loop is in your TestFlight. You need a paid Apple developer account.</p>
+<h1>Build {{name}} with Xcode Cloud</h1>
+<p>Apple builds {{name}} for you and sends it to TestFlight. You do this setup once, on your iPhone. You don't need a Mac.</p>
+{{notice}}<p><b>This is for you if</b> you already build {{name}} with GitHub, so {{name}} is in your TestFlight. You need a paid Apple developer account.</p>
 <p><b>Use the Safari app for all of this.</b> If you opened this page inside another app, such as a chat or mail app, open it in Safari first.</p>
 <p><b>This is still in testing.</b> Before you start:</p>
 <ul>
-<li>In TestFlight, open Loop and turn off <b>Automatic Updates</b>, so you choose when to install.</li>
+<li>In TestFlight, open {{name}} and turn off <b>Automatic Updates</b>, so you choose when to install.</li>
 <li>Have another way to manage your diabetes ready before you install.</li>
 </ul>
 
 <section>
-<h2>1. Update your copy of Loop</h2>
-<p>On GitHub, open your LoopWorkspace fork. Tap <b>Sync fork</b>, then <b>Update branch</b>.</p>
-<p>This updates <b>main</b>, the released version of Loop. To build the development version instead, switch to the <b>dev</b> branch first. If you have no <b>dev</b> branch, open the list of branches and tap <b>New branch</b>. Name it <b>dev</b>, and choose <b>LoopKit/LoopWorkspace</b> and <b>dev</b> as the source.</p>
+<h2>1. Update your copy of {{name}}</h2>
+<p>On GitHub, open your {{fork}} fork. Tap <b>Sync fork</b>, then <b>Update branch</b>.</p>
+<p>This updates <b>main</b>, the released version of {{name}}. To build the development version instead, switch to the <b>dev</b> branch first. If you have no <b>dev</b> branch, open the list of branches and tap <b>New branch</b>. Name it <b>dev</b>, and choose <b>{{upstream}}</b> and <b>dev</b> as the source.</p>
 </section>
 
 <section>
 <h2>2. Add the shortcut</h2>
-<a class="button" id="add" href="Set%20Up%20Loop%20Builds.shortcut">Download the shortcut</a>
+<a class="button" id="add" href="Set%20Up%20{{name}}%20Builds.shortcut">Download the shortcut</a>
 <ol style="margin-top:12px">
 <li>Tap <b>Download</b> when Safari asks. This only saves a file. The shortcut isn't on your iPhone until you finish the next two steps.</li>
-<li>Tap the menu button beside the address, then <b>Downloads</b>, then <b>Set Up Loop Builds</b>. If you don't see <b>Downloads</b>, open the <b>Files</b> app and look in its <b>Downloads</b> folder.</li>
+<li>Tap the menu button beside the address, then <b>Downloads</b>, then <b>Set Up {{name}} Builds</b>. If you don't see <b>Downloads</b>, open the <b>Files</b> app and look in its <b>Downloads</b> folder.</li>
 <li>The Shortcuts app opens. Tap <b>Add Shortcut</b>.</li>
 <li>Open the <b>Settings</b> app and go to <b>Apps</b>, <b>Shortcuts</b>, <b>Advanced</b>. Turn on <b>Allow Running Scripts</b>. You can turn it off again when you finish.</li>
 </ol>
@@ -50,27 +51,27 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 <section>
 <h2>3. Sign in to App Store Connect</h2>
 <a class="button" id="connect" href="https://appstoreconnect.apple.com/apps">Open App Store Connect</a>
-<p style="margin-top:12px">Sign in with the Apple Account you use to build Loop, and stay on that page.</p>
+<p style="margin-top:12px">Sign in with the Apple Account you use to build {{name}}, and stay on that page.</p>
 </section>
 
 <section>
 <h2>4. Run the shortcut there</h2>
 <ol>
 <li>Tap the menu button beside the address, then <b>Share</b>. On older iPhones, <b>Share</b> is at the bottom of the screen.</li>
-<li>Tap <b>View More</b> if you see it, scroll to the bottom, and tap <b>Set Up Loop Builds</b>. If it isn't there, go back to step 2: the shortcut hasn't been added yet.</li>
+<li>Tap <b>View More</b> if you see it, scroll to the bottom, and tap <b>Set Up {{name}} Builds</b>. If it isn't there, go back to step 2: the shortcut hasn't been added yet.</li>
 <li>Enter your GitHub username, then choose <b>main</b> (the released version) or <b>dev</b> (the development version).</li>
 <li>iPhone asks whether the shortcut can connect to <b>api.github.com</b>, where it looks for your fork, and then to <b>apple.com</b>, where it opens the form. The warnings are the same for every shortcut like this. Tap <b>Allow</b> each time.</li>
-<li>In the form, tap <b>Check</b>. This changes nothing. If it says your fork has no build script, sync your fork as in step 1, then run the shortcut again.</li>
-<li>If it shows <b>Connect GitHub</b>, tap that and allow your LoopWorkspace fork only. When it says it's connected, use Safari's tabs button to go back to the form and tap <b>Check</b> again.</li>
+<li>In the form, tap <b>Check</b>. This changes nothing. If it says your fork has no build script, {{pageNoScript}}</li>
+<li>If it shows <b>Connect GitHub</b>, tap that and allow your {{fork}} fork only. When it says it's connected, use Safari's tabs button to go back to the form and tap <b>Check</b> again.</li>
 <li>Tap <b>Set up Xcode Cloud</b> and wait for <b>Done</b>.</li>
 </ol>
 </section>
 
 <section>
 <h2>5. Start your first build</h2>
-<p>In the same form, tap <b>Start a build</b>. After 15 to 30 minutes, Loop appears in TestFlight. Install it from there when you're ready.</p>
+<p>In the same form, tap <b>Start a build</b>. {{pageBuildTime}} Install it from there when you're ready.</p>
 <p>To build again later, sync your fork, run the shortcut the same way, tap <b>Check</b>, then <b>Start a build</b>. Builds never start by themselves, and each one expires after 90 days, so build again before then.</p>
-<p>Then turn off your GitHub build, which can run by itself on Sundays. In your fork, open <b>Actions</b>, then <b>4. Build Loop</b>, tap the <b>…</b> menu, and choose <b>Disable workflow</b>. If you build both ways, both could use the same build number, and TestFlight would refuse the second one.</p>
+<p>{{githubBuild}} In your fork, open <b>Actions</b>, then <b>4. Build {{name}}</b>, tap the <b>…</b> menu, and choose <b>Disable workflow</b>. If you build both ways, both could use the same build number, and TestFlight would refuse the second one.</p>
 </section>
 
 <details>
@@ -88,6 +89,7 @@ details { border-top: 1px solid var(--line); padding: 16px 0; } summary { font-w
 <summary>Is this safe?</summary>
 <p>The shortcut asks GitHub whether your fork is ready, then works only on App Store Connect, in your own browser. It never sees your password, and it sends nothing to us. It uses calls Apple hasn't published, so Apple could change them and it could stop working.</p>
 </details>
+<p>{{otherApp}}</p>
 <script>
 document.getElementById('copy').onclick = async e => {
   const text = document.getElementById('text');

@@ -1,8 +1,13 @@
-# Build Loop with Xcode Cloud
+# Build Loop or Trio with Xcode Cloud
 
 This is still in testing.
 
-People who already build Loop with GitHub can use this to set up Xcode Cloud from an iPhone, without a Mac. The guide is at https://loopkit.github.io/xcode-cloud-setup/.
+People who already build Loop or Trio with GitHub can use this to set up Xcode Cloud from an iPhone, without a Mac. The guides:
+
+- Loop: https://loopkit.github.io/xcode-cloud-setup/
+- Trio: https://loopkit.github.io/xcode-cloud-setup/trio/
+
+**Trio can't be finished yet.** Its `main` and `dev` branches don't have the build script Xcode Cloud needs. It is proposed in [nightscout/Trio#1914](https://github.com/nightscout/Trio/pull/1914). The Trio form sets the `TRIO_TEAM_ID` variable that script reads. Nobody has set up Trio this way on a real account yet.
 
 The shortcut asks for your GitHub username, looks on GitHub for the build script in your fork, then opens a form on App Store Connect, in your own browser. It uses your existing sign-in there, never sees your password, and sends nothing to us. **Check** changes nothing, **Set up Xcode Cloud** creates the Xcode Cloud product and workflow, and **Start a build** starts a build.
 
@@ -10,8 +15,9 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 
 ## Files
 
-- `loop-xcode-cloud.js`: the form. This is all the code that runs on Apple's page.
+- `apps.mjs`: what differs between Loop and Trio. The other files are shared.
+- `form.js`: the form. This is all the code that runs on Apple's page.
 - `shortcut.py`: the shortcut's other steps: the questions, and looking for the build script.
 - `page.html`: the guide.
-- `build.mjs`: puts the guide and the signed shortcut in `docs/`. Run `node build.mjs` on a Mac.
-- `test.mjs`: tests the form in a browser against a stand-in for Apple's site. Run `node build.mjs`, then `node test.mjs`, and open http://localhost:8765/.
+- `build.mjs`: puts the guides and the signed shortcuts in `docs/`. Run `node build.mjs` on a Mac, or `node build.mjs trio` for one app. Signing changes a shortcut file every time, so if an app's form and steps didn't change, restore its shortcut with git.
+- `test.mjs`: tests both forms in a browser against a stand-in for Apple's site. Run `node build.mjs`, then `node test.mjs`, and open http://localhost:8765/loop and http://localhost:8765/trio.

@@ -1,7 +1,8 @@
-# python3 shortcut.py OUTPUT < form.js: writes the unsigned shortcut.
+# python3 shortcut.py OUTPUT NAME FORK < form: writes the unsigned shortcut for one app. build.mjs runs it.
 # It asks for the username and branch, looks for the build script on GitHub (Apple's page can't), then opens the form with the answer.
 import plistlib, sys, uuid
 actions, SLOT = [], '\ufffc'
+output, app, fork = sys.argv[1:]
 def add(kind, name=None, **parameters):
     ident = str(uuid.uuid4()).upper()
     actions.append({'WFWorkflowActionIdentifier': 'is.workflow.actions.' + kind, 'WFWorkflowActionParameters': {'UUID': ident, **parameters}})
@@ -18,9 +19,9 @@ answer = add('ask', 'Ask for Input', WFAskActionPrompt='Your GitHub username', W
 name = add('text.replace', 'Updated Text', WFInput=text('%s', answer), WFReplaceTextFind=r'[^\w./-]', WFReplaceTextReplace='', WFReplaceTextRegularExpression=True)
 branches = add('list', 'List', WFItems=['main', 'dev'])  # chosen, not typed: the keyboard would capitalise it. The form takes any other branch.
 branch = add('choosefromlist', 'Chosen Item', WFInput={'Value': branches, 'WFSerializationType': 'WFTextTokenAttachment'},
-    WFChooseFromListActionPrompt='Which Loop do you want to build? main is the released version, dev is the development version.')
+    WFChooseFromListActionPrompt=f'Which {app} do you want to build? main is the released version, dev is the development version.')
 header = {'WFItemType': 0, 'WFKey': text('Accept'), 'WFValue': text('application/vnd.github.raw+json')}
-page = add('downloadurl', 'Contents of URL', WFURL=text('https://api.github.com/repos/%s/LoopWorkspace/contents/ci_scripts/ci_post_clone.sh?ref=%s', name, branch),
+page = add('downloadurl', 'Contents of URL', WFURL=text('https://api.github.com/repos/%s/' + fork + '/contents/ci_scripts/ci_post_clone.sh?ref=%s', name, branch),
     ShowHeaders=True, WFHTTPMethod='GET', WFHTTPHeaders={'Value': {'WFDictionaryFieldValueItems': [header]}, 'WFSerializationType': 'WFDictionaryFieldValue'})
 found = add('text.match', 'Matches', text=text('%s', page), WFMatchTextPattern='#!/bin/sh|Not Found')
 start = text('const SHORTCUT = { name: `%s`, branch: `%s`, script: `%s` };\n', name, branch, found)
@@ -29,4 +30,4 @@ add('runjavascriptonwebpage', WFJavaScript=start, WFInput={'Value': {'Type': 'Ex
 plistlib.dump({'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900', 'WFWorkflowClientVersion': '2600.0',
     'WFWorkflowIcon': {'WFWorkflowIconStartColor': 463140863, 'WFWorkflowIconGlyphNumber': 59511}, 'WFWorkflowTypes': ['ActionExtension'],
     'WFWorkflowInputContentItemClasses': ['WFSafariWebPageContentItem'], 'WFWorkflowOutputContentItemClasses': [], 'WFWorkflowImportQuestions': [],
-    'WFWorkflowHasShortcutInputVariables': True, 'WFWorkflowActions': actions}, open(sys.argv[1], 'wb'), fmt=plistlib.FMT_BINARY)
+    'WFWorkflowHasShortcutInputVariables': True, 'WFWorkflowActions': actions}, open(output, 'wb'), fmt=plistlib.FMT_BINARY)
