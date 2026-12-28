@@ -21,3 +21,9 @@ It uses calls that Xcode and the App Store Connect website make but Apple doesn'
 - `page.html`: the guide.
 - `build.mjs`: puts the guides and the signed shortcuts in `docs/`. Run `node build.mjs` on a Mac, or `node build.mjs trio` for one app. Signing changes a shortcut file every time, so if an app's form and steps didn't change, restore its shortcut with git.
 - `test.mjs`: tests both forms in a browser against a stand-in for Apple's site. Run `node build.mjs`, then `node test.mjs`, and open http://localhost:8765/loop and http://localhost:8765/trio.
+
+## First-time setup (not published yet)
+
+`docs/new/` is for people who have never built Loop. Its shortcut runs twice. On developer.apple.com, `identifiers.js` creates the identifiers and App Group. On App Store Connect, `form.js` creates the app, sets up Xcode Cloud, and offers to add the person to TestFlight.
+
+Tried on a real account: looking everything up, and creating, configuring and deleting a temporary identifier and App Group. Not tried: creating the app, the TestFlight group, and the whole setup on a new account.
