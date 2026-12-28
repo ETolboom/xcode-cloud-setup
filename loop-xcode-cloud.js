@@ -1,0 +1,208 @@
+// Sets up Xcode Cloud for a Loop fork from a signed-in App Store Connect page. No Mac or Xcode needed.
+// It runs inside the page, so the sign-in never leaves the browser. "Check" creates nothing.
+// The calls are the ones Xcode makes, found by EJM0 (nightscout/Trio#1914). Apple does not document them and can change them.
+(() => {
+  const HOST = 'appstoreconnect.apple.com';
+  const NAME = 'Loop', CONTAINER = 'LoopWorkspace.xcworkspace', SCHEME = 'LoopWorkspace', MIN_IOS = '17.6';
+
+  // App Store Connect's pages replace window.fetch, and theirs fails or hangs on some of these requests. An empty frame has the browser's own.
+  let frame;
+  const request = (url, options, seconds = 30) => {
+    const own = frame?.contentWindow?.fetch ? frame.contentWindow : window, stop = new AbortController();
+    let timer;
+    const late = new Promise((_, fail) => { timer = setTimeout(() => { stop.abort(); fail(new Error('no answer after ' + seconds + ' seconds')); }, seconds * 1000); });
+    return Promise.race([own.fetch(new URL(url, location.origin).href, { ...options, signal: stop.signal }), late]).finally(() => clearTimeout(timer));
+  };
+
+  async function api(method, path, body, okMissing) {
+    const response = await request('/ci/api' + path, {
+      method, credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }).catch(e => { throw new Error(`${method} ${path.replace(/^\/teams\/[^/]+/, '').split('?')[0]}: ${e.message}`); });
+    const text = await response.text();
+    if (okMissing && response.status === 404) return null;
+    if (response.status === 401) throw new Error('You are signed out. Sign in to App Store Connect, then run this again.');
+    if (!response.ok) throw new Error(`${method} ${path.replace(/^\/teams\/[^/]+/, '').split('?')[0]}: HTTP ${response.status} ${text.slice(0, 300)}`);
+    if (!text) return null;
+    try { return JSON.parse(text); } catch { throw new Error(`${method} ${path.replace(/^\/teams\/[^/]+/, '')}: Apple's answer was not in the expected form.`); }
+  }
+
+  function need(value, what) {
+    if (value === undefined || value === null || value === '') throw new Error(`Apple's answer had no ${what}. Apple may have changed something.`);
+    return value;
+  }
+
+  // The highest build number uploaded for this app, read the way the App Store Connect website does, or null if that fails.
+  async function highestBuild(bundle) {
+    const get = async path => {
+      const response = await request('/iris/v1' + path, { credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }, 15);
+      if (!response.ok) throw new Error(String(response.status));
+      return (await response.json()).data;
+    };
+    try {
+      const app = (await get(`/apps?filter[bundleId]=${encodeURIComponent(bundle)}&limit=50`)).find(a => a.attributes.bundleId === bundle);
+      const numbers = (await get(`/builds?filter[app]=${encodeURIComponent(app.id)}&sort=-uploadedDate&limit=200`)).map(b => parseInt(b.attributes.version, 10));
+      return numbers.some(Number.isNaN) ? null : Math.max(0, ...numbers);
+    } catch { return null; }
+  }
+
+  const listTeams = async () => (await api('GET', '/teams-v2')).filter(t => t.wwdr_team_id);
+
+  const workflowID = product => product.slice(0, -1) + (product.endsWith('0') ? 1 : 0); // the same ID every time, so a second run finds it
+
+  // Starts a build of the branch. It goes to TestFlight when it succeeds.
+  const startBuild = ({ base, product, branch }) => api('PUT', `${base}/products/${product}/builds/${uuid()}`, { workflowID: workflowID(product), branchName: branch, clean: true });
+
+  // Looks everything up and creates nothing. `madeProduct` is a product this page created before a later step failed.
+  async function check({ team, repo, branch, lastBuild }, log, madeProduct) {
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Enter your GitHub username. If you renamed your fork, enter username/name-of-fork.');
+    if (!branch) throw new Error('Enter the branch to build.');
+    const base = '/teams/' + need(team.id, 'team ID'), bundle = `com.${team.wwdr_team_id}.loopkit.Loop`;
+
+    const script = await request(`https://raw.githubusercontent.com/${repo}/${branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`, { credentials: 'omit' }, 15)
+      .catch(() => null);
+    if (script && !script.ok) throw new Error(`Found no ci_scripts/ci_post_clone.sh in ${repo}, branch ${branch}. Without it the build fails. Check the name, that the fork is public, and that it is up to date.`);
+    log(script ? 'Build script: found in your fork' : 'Build script: could not be checked. Make sure your fork is up to date.', script ? undefined : '#8a5a00');
+
+    const app = await api('GET', `${base}/apps/find?bundle_id=${encodeURIComponent(bundle)}`, undefined, true);
+    if (!app) throw new Error(`There is no app ${bundle} in App Store Connect yet. Create it first, as for the GitHub build.`);
+    log(`App: ${need(app.name, 'app name')}`);
+
+    let highest = await highestBuild(bundle);
+    if (highest === null) {
+      if (!/^\d+$/.test(lastBuild)) throw Object.assign(new Error('Could not look up your last build number. Enter the highest one shown in TestFlight, or 0 if there is none, then check again.'), { askBuild: true });
+      highest = Number(lastBuild);
+    }
+    log(`Highest build number in TestFlight: ${highest}`);
+
+    const { items } = await api('GET', `${base}/products-v5?limit=100`);
+    let product = madeProduct?.bundle === bundle && madeProduct.repo === repo ? madeProduct.id : undefined;
+    if (!product) {
+      const linked = items.find(p => p.bundle_id === bundle);
+      if (linked) {
+        if (!await api('GET', `${base}/products/${linked.id}/workflows-v15/${workflowID(linked.id)}`, undefined, true)) throw new Error('This app already has Xcode Cloud, set up some other way. Nothing was changed.');
+        return { ready: true, base, branch, product: linked.id };
+      }
+      product = items.find(p => p.name === NAME && !p.app_id)?.id; // left by a run that stopped halfway
+    }
+
+    const git = `https://github.com/${repo}.git`;
+    const found = await api('POST', `${base}/setup-flow/scm-repositories`, { repositories: [{ git_clone_url: git, desired_permissions: 'admin' }] }, true);
+    const handle = found?.[0]?.repo_handle;
+    if (!handle) {
+      // Ask for a link made for this repository, as Xcode does. The team's general scm_setup_link fails with "Missing Session Token".
+      const flow = await api('GET', `${base}/setup-flow/scm-providers?${new URLSearchParams({ git_clone_url: git, redirectAfterSuccessUri: `https://${HOST}/apps`, desired_permissions: 'admin' })}`);
+      if (!/^https:\/\//.test(flow?.web_url || '')) throw new Error(`Xcode Cloud can't see ${repo}, and Apple gave no link to connect it (state: ${flow?.state || 'none'}).`);
+      throw Object.assign(new Error(`Xcode Cloud can't see ${repo} yet. Connect GitHub for that repository only, then check again.`), { connect: flow.web_url });
+    }
+    const { issues } = await api('POST', `${base}/onboarding-preflight-v2`, { git_remote_url: git });
+    if (need(issues, 'list of issues').length) throw new Error('Apple refuses the setup: ' + JSON.stringify(issues));
+    log('GitHub: connected');
+    return { base, repo, bundle, app, product, handle, branch, nextBuild: highest + 1 };
+  }
+
+  const uuid = () => { // crypto.randomUUID is missing in older browsers
+    const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+    return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join('');
+  };
+
+  // Creates the product and the workflow, in Xcode's order. Starts no build.
+  async function setUp(plan, log, madeProduct) {
+    const { base, app, bundle, branch } = plan;
+    let product = plan.product;
+    if (!product) {
+      const made = await api('POST', `${base}/onboard-target`, { repo_handle: plan.handle, project_name: NAME, target_name: NAME, target_type: 'app',
+        deployment_target: MIN_IOS, device_families: ['iPhone'], product_creation_entry_point: 'report_navigator' });
+      product = need(made?.onboard_result?.target_id, 'product ID');
+    }
+    madeProduct(product);
+    log('Xcode Cloud product: created');
+
+    const repos = await api('GET', `${base}/products/${product}/repos-v2`), options = await api('GET', `${base}/configuration-options-v9`);
+    const archive = { id: uuid(), action_type: 'archive', default_name: 'Archive - iOS', scheme: SCHEME, platform: { name: 'iOS' }, is_required: true,
+      archive_config: { distribution_type: 'testFlightInternalOnly' } };
+    const flow = { name: 'TestFlight', description: '', disabled: false, locked: false, clean: true,
+      repo: need(repos?.primary_repos?.[0]?.repo?.id, 'repository ID'), container_file_path: CONTAINER,
+      xcode_version: need(options?.default_xcode_version, 'Xcode version'), macos_version: need(options?.default_macos_version, 'macOS version'),
+      actions: [archive],
+      // Only by hand: syncing the fork must not start a build, because TestFlight can install it by itself.
+      start_conditions: {
+        manual: { branch: { branch: { kind: 'branch', is_all_match: true, patterns: [] } } } },
+      post_actions: [], product_environment_variables: [], environment_variables: [] };
+    const path = `${base}/products/${product}/workflows-v15/${workflowID(product)}`;
+    await api('PUT', path, { ...flow, actions: [{ ...archive, action_type: 'build', default_name: 'Build - iOS',
+      archive_config: { distribution_type: 'none' }, destination_config: { destination_type: 'any_iOS_device' } }] });
+    log('Workflow: created');
+    await api('PUT', `${base}/targets/${product}/distribution-setup`, { app_name: app.name, bundle_id: bundle, primary_locale: app.primary_locale, sku: app.sku });
+    log('App: linked');
+    // Before the workflow can upload anything: TestFlight refuses a build number it has already seen.
+    await api('PUT', `${base}/products/${product}/next-build-number?next_build_number=${plan.nextBuild}`);
+    log(`Next build number: ${plan.nextBuild}`);
+    await api('PUT', path, flow);
+    log('Workflow: builds for TestFlight');
+    return { ready: true, base, branch, product };
+  }
+
+  if (location.hostname !== HOST) { alert(`Open ${HOST} and sign in first, then run this there.`); return; }
+  document.getElementById('loop-xcc')?.remove();
+
+  const el = (tag, style, props, ...children) => { const e = document.createElement(tag); e.style.cssText = style; Object.assign(e, props); e.append(...children); return e; };
+  const FIELD = 'display:block;box-sizing:border-box;width:100%;font:16px system-ui;padding:10px;margin:4px 0 12px;border:1px solid #888;border-radius:8px;background:#fff;color:#111';
+  const BUTTON = 'font:600 16px system-ui;padding:12px 18px;margin:0 8px 8px 0;border:0;border-radius:8px;background:#0a63c9;color:#fff';
+  const field = (label, input) => el('label', 'display:block;font:14px system-ui', {}, label, input);
+  const team = el('select', FIELD), plain = { autocapitalize: 'none', autocomplete: 'off', spellcheck: false };
+  const repo = el('input', FIELD, { ...plain, placeholder: 'yourname' }), branch = el('input', FIELD, { ...plain, value: 'main' });
+  const last = el('input', FIELD, { inputMode: 'numeric', placeholder: 'for example 57' });
+  const lastField = field('Highest build number in TestFlight', last); lastField.style.display = 'none'; // shown only if the lookup fails
+  const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
+  const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
+  const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
+    el('div', 'max-width:520px;margin:0 auto', {},
+      el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for Loop' }),
+      el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
+      field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField,
+      checkButton, goButton, buildButton, close, output));
+  document.body.append(panel);
+  frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
+
+  const log = (text, color = '#111') => output.append(el('div', `color:${color}`, { textContent: text }));
+  let teams = [], plan = null, made = null, busy = false;
+  const lock = on => { busy = on; for (const e of [team, repo, branch, last, checkButton, goButton, buildButton, close]) e.disabled = on; };
+  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = true; };
+  const offerBuild = ready => { plan = ready; buildButton.hidden = false; log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`); };
+  for (const e of [team, repo, branch, last]) e.addEventListener('input', reset);
+  const run = async work => {
+    if (busy) return; lock(true); output.replaceChildren();
+    try { await work(); } catch (error) {
+      reset(); log('Stopped: ' + error.message, '#b00020');
+      if (/^https:\/\//.test(error.connect || '')) output.append(el('a', 'font:600 16px system-ui;color:#0a63c9', { href: error.connect, target: '_blank', rel: 'noopener', textContent: 'Connect GitHub' }));
+      if (error.askBuild) lastField.style.display = 'block';
+      if (made) log('The Xcode Cloud product already exists. Check again to continue from there.');
+    } finally { lock(false); }
+  };
+  checkButton.onclick = () => run(async () => {
+    reset();
+    if (!teams[team.value]) throw new Error('Choose a team.');
+    plan = await check({ team: teams[team.value], repo: repo.value.trim().replace(/^@?([\w.-]+)$/, '$1/LoopWorkspace'), branch: branch.value.trim(), lastBuild: last.value.trim() }, log, made);
+    if (plan.ready) { log('Xcode Cloud is already set up.', '#1a7f37'); offerBuild(plan); return; }
+    log('Everything needed is there. Nothing has been created yet.', '#1a7f37'); goButton.hidden = false;
+  });
+  goButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current) return;
+    const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); offerBuild(ready);
+  });
+  buildButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current?.ready) return;
+    await startBuild(current);
+    log('Build started. It takes 15 to 30 minutes, then appears in TestFlight.', '#1a7f37');
+    log('To follow it, close this form and choose Xcode Cloud in the menu at the top left.');
+  });
+  close.onclick = () => panel.remove();
+  run(async () => {
+    teams = await listTeams();
+    if (!teams.length) throw new Error('This Apple Account has no developer team.');
+    team.append(...teams.map((t, i) => el('option', '', { value: i, textContent: `${t.name || 'Team'} (${t.wwdr_team_id})` })));
+  });
+})();

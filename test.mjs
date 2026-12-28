@@ -1,0 +1,82 @@
+// Serves a stand-in for App Store Connect that runs the real bookmarklet and drives it. Prints the results the page posts back.
+// node test.mjs [port]; then open http://localhost:PORT/ in the browser under test. Nothing here contacts Apple or GitHub.
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+const mark = readFileSync(new URL('bookmarklet.txt', import.meta.url), 'utf8').replace("'appstoreconnect.apple.com'", "'localhost'").replace(encodeURIComponent("'appstoreconnect.apple.com'"), encodeURIComponent("'localhost'"));
+function page(mark) {
+  const calls = []; let mode = 'ok', failOnce = null, product = null;
+  const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
+  const real = window.fetch;
+  // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
+  window.fetch = (url, o) => url === '/result' ? real(url, o) : new Promise(() => {});
+  Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get: () => ({ fetch: mock }) });
+  const mock = async (url, o = {}) => {
+    url = url.replace(location.origin, '');
+    const m = o.method || 'GET', body = o.body && JSON.parse(o.body), p = url.replace(T, '');
+    if (url.startsWith('https://raw.githubusercontent.com/') && mode === 'blocked') throw new TypeError('Load failed');
+    if (url.startsWith('https://raw.githubusercontent.com/')) return reply(mode === 'noscript' ? 404 : 200, '');
+    if (m !== 'GET') calls.push({ m, p, body });
+    if (failOnce && p.includes(failOnce)) { failOnce = null; return reply(500, 'boom'); }
+    if (url.startsWith('/iris/v1/')) return mode === 'nolookup' ? reply(403) : reply(200, { data: url.includes('/apps?') ? [{ id: '9', attributes: { bundleId: 'com.ABCDE12345.loopkit.Loop' } }] : ['9', '57', '12.1'].map(version => ({ attributes: { version } })) });
+    if (mode === 'signedout') return reply(401);
+    if (url === '/ci/api/teams-v2') return reply(200, [{ id: 't1', name: 'Test', wwdr_team_id: 'ABCDE12345', links: { scm_setup_link: 'https://example.com/connect' } }]);
+    if (p.startsWith('/apps/find')) return mode === 'noapp' ? reply(404) : reply(200, { name: 'Loop ABC', primary_locale: 'en-US', sku: 'S' });
+    if (p.startsWith('/products-v5')) return reply(200, { items: ['exists', 'otherflow'].includes(mode) || product?.linked ? [{ id: 'p9', name: 'Loop', app_id: '1', bundle_id: 'com.ABCDE12345.loopkit.Loop' }] : product ? [{ id: 'abc-0', name: 'Loop' }] : [] });
+    if (p === '/setup-flow/scm-repositories') return reply(200, ['noconnect', 'nolink'].includes(mode) ? [] : [{ repo_handle: { h: 1 } }]);
+    if (p.startsWith('/setup-flow/scm-providers?')) return /[?&]redirectAfterSuccessUri=https/.test(url) && new URL(url, 'https://x').searchParams.get('git_clone_url') === 'https://github.com/me/LoopWorkspace.git' ? reply(200, { state: 'x', web_url: mode === 'nolink' ? null : 'https://example.com/repo-connect' }) : reply(400);
+    if (p === '/onboarding-preflight-v2') return reply(200, { issues: mode === 'issues' ? ['bad'] : [] });
+    if (p === '/onboard-target') { product = {}; return reply(200, { onboard_result: { target_id: 'abc-0' } }); }
+    if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
+    if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
+    if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, {});
+    if (p.endsWith('/distribution-setup')) { product.linked = true; return reply(200); }
+    return reply(200);
+  };
+  const wait = ms => new Promise(r => setTimeout(r, ms)), $ = () => document.getElementById('loop-xcc');
+  const buttons = () => [...$().querySelectorAll('button')], text = () => $().querySelector('[style*="overflow-wrap"]').innerText;
+  const open = async () => { location.href = mark; for (let i = 0; i < 40 && !($() && !buttons()[0].disabled); i++) await wait(50); await wait(100); };
+  const fill = (r = 'me/LoopWorkspace', n = '') => { const f = $().querySelectorAll('input'); f[0].value = r; f[2].value = n; f.forEach(e => e.dispatchEvent(new Event('input'))); };
+  const click = async i => { buttons()[i].click(); await wait(250); };
+  const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
+  const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
+  const scenario = async m => { mode = m; calls.length = 0; product = null; failOnce = null; $()?.remove(); await open(); };
+  (async () => {
+    try {
+      await scenario('ok'); fill(); await click(0);
+      ok('check creates nothing', made().length === 0 && /Nothing has been created/.test(text()) && !buttons()[1].hidden);
+      fill('me/Other'); ok('editing after check hides set up', buttons()[1].hidden);
+      fill(); await click(0); await click(1);
+      const c = made();
+      ok('order', c.map(x => x.p.split('?')[0]).join() === '/onboard-target,/products/abc-0/workflows-v15/abc-1,/targets/abc-0/distribution-setup,/products/abc-0/next-build-number,/products/abc-0/workflows-v15/abc-1');
+      ok('build then archive', c[1]?.body.actions[0].action_type === 'build' && c[4]?.body.actions[0].action_type === 'archive' && c[4].body.actions[0].archive_config.distribution_type === 'testFlightInternalOnly');
+      ok('only starts by hand', [c[1], c[4]].every(x => Object.keys(x.body.start_conditions).join() === 'manual')); ok('no build until asked', !c.some(x => x.p.includes('/builds/')) && !buttons()[2].hidden); ok('next build number 58', /next_build_number=58$/.test(c[3]?.p)); ok('done', /Done\./.test(text()));
+      for (const [m, re] of [['noscript', /ci_post_clone/], ['noapp', /There is no app/], ['otherflow', /set up some other way/], ['issues', /Apple refuses/], ['noconnect', /Connect GitHub/]]) {
+        await scenario(m); fill(); await click(0); ok(m, re.test(text()) && made().length === 0 && buttons()[1].hidden);
+      }
+      await scenario('exists'); fill(); await click(0);
+      ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[2].hidden);
+      await click(2); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[2].hidden);
+      await scenario('blocked'); fill(); await click(0); ok('goes on when GitHub is blocked', /could not be checked/.test(text()) && /Nothing has been created/.test(text()) && !buttons()[1].hidden);
+      await scenario('nolookup'); fill(); await click(0);
+      ok('asks for the build number if the lookup fails', /Could not look up/.test(text()) && $().querySelectorAll('label')[3].style.display === 'block' && made().length === 0);
+      fill(undefined, '80'); await click(0); await click(1); ok('uses the number entered', made().some(x => /next_build_number=81$/.test(x.p)) && /Done\./.test(text()));
+      await scenario('noconnect'); fill(); await click(0);
+      ok('connect link', $().querySelector('a')?.href === 'https://example.com/repo-connect');
+      await scenario('nolink'); fill(); await click(0); ok('no connect link', /gave no link/.test(text()) && !$().querySelector('a'));
+      await scenario('signedout'); ok('signedout', /signed out/.test(text()));
+      await scenario('ok'); fill('not a name'); await click(0); ok('bad fork name', /GitHub username/.test(text()) && calls.length === 0);
+      for (const step of ['workflows-v15', 'distribution-setup', 'next-build-number']) {
+        await scenario('ok'); fill(); await click(0); failOnce = step; await click(1);
+        const stopped = /HTTP 500/.test(text()) && /Check again/.test(text()); await click(0); await click(1);
+        ok('continues after ' + step + ' fails', stopped && /Done\./.test(text()) && made().filter(x => x.p === '/onboard-target').length === 1);
+      }
+      await scenario('ok'); fill(); await click(0);
+    } catch (e) { out.push('FAIL ' + e.stack); }
+    fetch('/result', { method: 'POST', body: navigator.userAgent + '\n' + out.join('\n') + '\n' + (document.documentElement.scrollWidth <= innerWidth ? 'pass' : 'FAIL') + ' fits width ' + innerWidth });
+  })();
+}
+const html = `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><title>t</title><body><script>(${page})(${JSON.stringify(mark).replace(/</g, '\\u003c')})</script>`;
+createServer((q, s) => {
+  if (q.url === '/result') { let b = ''; q.on('data', d => b += d).on('end', () => { console.log(b + '\n'); s.end(); }); return; }
+  s.setHeader('content-type', 'text/html; charset=utf-8'); s.end(html);
+}).listen(Number(process.argv[2] || 8765), 'localhost');
