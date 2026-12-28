@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 // Written out here, not taken from apps.mjs, so a wrong value there fails.
 const expected = {
-  loop: { name: 'Loop', fork: 'LoopWorkspace', bundle: 'com.ABCDE12345.loopkit.Loop', container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', variables: {} },
+  loop: { name: 'Loop', fork: 'LoopWorkspace', bundle: 'com.ABCDE12345.loopkit.Loop', container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', variables: {}, weekly: true },
   trio: { name: 'Trio', fork: 'Trio', bundle: 'org.nightscout.ABCDE12345.trio', container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', variables: {} },
 };
 expected.new = { ...expected.loop, firstTime: true };
@@ -12,7 +12,7 @@ const bookmark = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.me
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = () => readFileSync(new URL('bookmarklet-new.txt', import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, counter = 58;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -48,9 +48,10 @@ function page(mark, app) {
     if (p === '/onboarding-preflight-v2') return reply(200, { issues: mode === 'issues' ? ['bad'] : [] });
     if (p === '/onboard-target') { product = {}; return reply(200, { onboard_result: { target_id: 'abc-0' } }); }
     if (p.endsWith('/repos-v2')) return reply(200, { primary_repos: [{ repo: { id: 'r1' } }] });
-    if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm' });
+    if (p === '/configuration-options-v9') return reply(200, { default_xcode_version: 'x', default_macos_version: 'm', default_timezone: { id: 'UTC', name: 'UTC' } });
     if (m === 'GET' && p.includes('/workflows-v15/')) return mode === 'otherflow' ? reply(404) : reply(200, mode === 'halfway' && !flow.actions ? { actions: [{ action_type: 'build' }] } : flow);
     if (m === 'PUT' && p.includes('/workflows-v15/')) { flow = body; return reply(200); }
+    if (m === 'GET' && p.endsWith('/next-build-number')) return counter ? reply(200, { next_build_number: counter }) : reply(500);
     if (p.includes('/next-build-number') && !(Number(p.split('=')[1]) > 1)) return reply(400, { message: 'The build number must be greater than 1.' });
     if (p.endsWith('/distribution-setup') && ['noapp', 'company'].includes(mode) && !appMade) return reply(409, { message: 'Cannot register the product' });
     if (p.endsWith('/distribution-setup')) { product.linked = true; return reply(200); }
@@ -86,6 +87,21 @@ function page(mark, app) {
       ok('already set up offers a build', /already set up/.test(text()) && made().length === 0 && buttons()[1].hidden && !buttons()[3].hidden);
       ok('links to the script in the fork', $().querySelector('a')?.href === `https://github.com/me/${app.fork}/blob/main/ci_scripts/ci_post_clone.sh`);
       await click(3); ok('starts one build', made().length === 1 && made()[0].m === 'PUT' && /^\/products\/p9\/builds\/[0-9a-f-]{36}$/.test(made()[0].p) && made()[0].body.workflowID === 'p0' && made()[0].body.branchName === 'main' && /Build started/.test(text()) && buttons()[3].hidden);
+      await scenario('exists'); counter = 20; fill(); await click(0); await click(3); ok('raises the build number first', made().length === 2 && /next_build_number=58$/.test(made()[0].p) && made()[1].p.includes('/builds/') && /raised to 58/.test(text()));
+      await scenario('exists'); counter = 99; fill(); await click(0); await click(3); ok('never lowers the build number', made().length === 1 && made()[0].p.includes('/builds/'));
+      await scenario('exists'); counter = 0; fill(); await click(0); await click(3); ok('says if it cannot read the number', /Could not compare/.test(text()) && /Build started/.test(text()) && made().length === 1); counter = 58;
+      const mine = () => ({ name: 'Mine', actions: [{ action_type: 'archive' }], start_conditions: { manual: { branch: 'kept' } } });
+      await scenario('exists'); flow = mine(); fill(); await click(0);
+      if (app.weekly) {
+        ok('weekly builds start off', /Weekly builds: off/.test(text()) && buttons()[4].textContent === 'Build every week' && !buttons()[4].hidden && made().length === 0);
+        counter = 20; await click(4); const w = flow.start_conditions.scheduled_branch;
+        ok('turns weekly builds on', w?.source.patterns[0].pattern === 'main' && !w.source.is_all_match && w.schedule.frequency === 'weekly' && w.schedule.schedule.days.join() === 'sunday' && w.schedule.schedule.timezone.id === 'UTC' && /Weekly builds are on/.test(text()));
+        ok('weekly keeps the rest', flow.name === 'Mine' && flow.start_conditions.manual.branch === 'kept' && flow.actions.length === 1 && /next_build_number=58$/.test(made()[0].p) && made().length === 2); counter = 58;
+        ok('offers to stop', buttons()[4].textContent === 'Stop weekly builds' && !buttons()[3].hidden);
+        await click(4); ok('turns weekly builds off', !('scheduled_branch' in flow.start_conditions) && flow.start_conditions.manual.branch === 'kept' && /Weekly builds are off/.test(text()) && !made().some(x => x.p.includes('/builds/')));
+        window.SHORTCUT = { name: 'me', branch: 'main', script: '#!/bin/sh' }; await scenario('exists'); fill(); await click(0); ok('an old script cannot build weekly', buttons()[4].hidden && !buttons()[3].hidden && /older build script/.test(text()));
+        window.SHORTCUT.script = '#!/bin/sh\n[ "$CI_START_CONDITION" = schedule ]'; await scenario('exists'); fill(); await click(0); ok('a new script can', !buttons()[4].hidden); delete window.SHORTCUT;
+      } else ok('no weekly builds offered', buttons()[4].hidden && !/[Ww]eekly/.test(text()));
       await scenario('halfway'); fill(); await click(0); ok('notices a half-finished setup', /stopped halfway/.test(text()) && made().length === 0 && !buttons()[1].hidden && buttons()[3].hidden);
       await click(1); ok('finishes it without linking again', /Done\./.test(text()) && flow.actions[0].action_type === 'archive' && !made().some(x => /onboard-target|distribution-setup|builds/.test(x.p)));
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {

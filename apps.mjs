@@ -1,7 +1,8 @@
 // What differs between the apps. form.js, page.html and shortcut.py are shared; {{name}} in them becomes the value here.
 export const apps = {
   loop: {
-    folder: '', firstTime: 'false', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
+    folder: '', firstTime: 'false', weekly: 'true',
+    weeklyNote: 'Or tap <b>Build every week</b>: Apple then builds the latest version every Sunday, and you don\'t have to sync your fork. You still choose when to install it, if <b>Automatic Updates</b> is off for Loop in TestFlight. Without that, builds never start by themselves.', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
     container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', bundle: 'com.${team.wwdr_team_id}.loopkit.Loop',
     variables: '[]',
     noScript: 'Make sure the username and branch are right. If they are, sync your fork.',
@@ -13,7 +14,8 @@ export const apps = {
     otherApp: 'Do you use Trio? See <a href="trio/">Build Trio with Xcode Cloud</a>.',
   },
   trio: {
-    folder: 'trio/', firstTime: 'false', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
+    folder: 'trio/', firstTime: 'false', weekly: 'false',
+    weeklyNote: 'Builds never start by themselves.', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
     container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', bundle: 'org.nightscout.${team.wwdr_team_id}.trio',
     variables: '[]',
     noScript: 'Trio may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',

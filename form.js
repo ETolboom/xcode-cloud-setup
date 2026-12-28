@@ -4,6 +4,7 @@
 (() => {
   const HOST = 'appstoreconnect.apple.com';
   const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
+  const WEEKLY = {{weekly}}; // the app's build script can bring in the latest version for a weekly build
   const FIRST_TIME = {{firstTime}}; // may create the app and a TestFlight group; identifiers.js has done the part before it
   if (FIRST_TIME && location.hostname === 'developer.apple.com') return;
 
@@ -108,6 +109,28 @@
   // Starts a build of the branch. It goes to TestFlight when it succeeds.
   const startBuild = ({ base, product, branch }) => api('PUT', `${base}/products/${product}/builds/${uuid()}`, { workflowID: workflowID(product), branchName: branch, clean: true });
 
+  // Xcode Cloud counts by itself and doesn't see GitHub's builds, and TestFlight refuses a number it has seen. Only ever raises the number.
+  async function raiseNumber({ base, product, bundle }, log) {
+    const path = `${base}/products/${product}/next-build-number`, highest = await highestBuild(bundle), next = (await api('GET', path).catch(() => null))?.next_build_number;
+    if (highest === null || !next) { log('Could not compare build numbers. If you have built with GitHub since your last Xcode Cloud build, TestFlight may refuse this one.'); return; }
+    if (next > highest) return;
+    await api('PUT', `${path}?next_build_number=${highest + 1}`);
+    log(`Next build number: raised to ${highest + 1}`);
+  }
+
+  const flowPath = ({ base, product }) => `${base}/products/${product}/workflows-v15/${workflowID(product)}`;
+  const weeklyBranch = flow => flow?.start_conditions?.scheduled_branch?.source?.patterns?.[0]?.pattern;
+
+  // Adds or removes the weekly start condition and leaves the rest of the workflow alone.
+  async function setWeekly(plan, on) {
+    const flow = need(await api('GET', flowPath(plan)), 'workflow'), start = { ...flow.start_conditions };
+    delete start.scheduled_branch;
+    if (on) start.scheduled_branch = {
+      source: { kind: 'branch', is_all_match: false, patterns: [{ pattern: plan.branch, is_prefix: false }] },
+      schedule: { frequency: 'weekly', schedule: { days: ['sunday'], hour: 3, minute: 0, timezone: need((await api('GET', `${plan.base}/configuration-options-v9`))?.default_timezone, 'time zone') } } };
+    await api('PUT', flowPath(plan), { ...flow, start_conditions: start });
+  }
+
   // Looks everything up and creates nothing. `madeProduct` is a product this page created before a later step failed.
   async function check({ team, repo, branch, lastBuild, appName, company }, log, madeProduct) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Enter your GitHub username. If you renamed your fork, enter username/name-of-fork.');
@@ -203,7 +226,7 @@
       start_conditions: {
         manual: { branch: { branch: { kind: 'branch', is_all_match: true, patterns: [] } } } },
       post_actions: [], product_environment_variables: [], environment_variables: {{variables}} };
-    const path = `${base}/products/${product}/workflows-v15/${workflowID(product)}`;
+    const path = flowPath({ base, product });
     await api('PUT', path, { ...flow, actions: [{ ...archive, action_type: 'build', default_name: 'Build - iOS',
       archive_config: { distribution_type: 'none' }, destination_config: { destination_type: 'any_iOS_device' } }] });
     log('Workflow: created');
@@ -232,21 +255,21 @@
   const appName = el('input', FIELD, { ...plain }), nameField = field('App name. It must be different from every other app at Apple. Your phone will still say {{name}}.', appName); nameField.style.display = 'none'; // shown only if there is no app
   const company = el('input', FIELD, { ...plain }), companyField = field('Company name. Apple asks for one with your first app. Your own name is fine.', company); companyField.style.display = 'none'; // shown only if Apple asks
   const testerButton = el('button', BUTTON, { textContent: 'Add me to TestFlight', hidden: true });
-  const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true });
+  const checkButton = el('button', BUTTON, { textContent: 'Check' }), goButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Set up Xcode Cloud', hidden: true }), buildButton = el('button', BUTTON + ';background:#1a7f37', { textContent: 'Start a build', hidden: true }), weeklyButton = el('button', BUTTON, { hidden: true });
   const close = el('button', BUTTON + ';background:#666', { textContent: 'Close' }), output = el('div', 'font:15px/1.5 system-ui;overflow-wrap:anywhere', { ariaLive: 'polite' });
   const panel = el('div', 'position:fixed;inset:0;z-index:2147483647;overflow:auto;background:#fff;color:#111;color-scheme:light;padding:20px 16px 40px', { id: 'loop-xcc' },
     el('div', 'max-width:520px;margin:0 auto', {},
       el('h2', 'font:700 22px system-ui;margin:0 0 8px;color:#111', { textContent: 'Set up Xcode Cloud for {{name}}' }),
       el('p', 'font:15px/1.4 system-ui;margin:0 0 16px', { textContent: 'Check looks everything up and creates nothing.' }),
       field('Team', team), field('GitHub username', repo), field('Branch', branch), lastField, nameField, companyField,
-      checkButton, goButton, testerButton, buildButton, close, output));
+      checkButton, goButton, testerButton, buildButton, weeklyButton, close, output));
   document.body.append(panel);
   frame = el('iframe', 'display:none', { title: 'requests' }); panel.append(frame);
 
   const log = (text, color = '#111', href) => output.append(el('div', `color:${color}`, {}, href ? el('a', 'font-weight:600;color:inherit', { href, target: '_blank', rel: 'noopener', textContent: text }) : text));
   let teams = [], plan = null, made = null, busy = false;
-  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, close]) e.disabled = on; };
-  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = true; };
+  const lock = on => { busy = on; for (const e of [team, repo, branch, last, appName, company, checkButton, goButton, testerButton, buildButton, weeklyButton, close]) e.disabled = on; };
+  const reset = () => { plan = null; goButton.hidden = buildButton.hidden = testerButton.hidden = weeklyButton.hidden = true; };
   const BY_HAND = 'Add yourself by hand: close this form, open your app, choose TestFlight, then tap + next to Internal Testing.';
   const offerBuild = async ready => {
     plan = ready;
@@ -258,6 +281,14 @@
     log(`Start a build of branch ${ready.branch} when you want one. It goes to TestFlight, and can install by itself if automatic updates are on.`);
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
+    if (WEEKLY) try {
+      const on = weeklyBranch(await api('GET', flowPath(ready)));
+      ready.weekly = !!on;
+      if (on) log(`Weekly builds: on, every Sunday, with the latest ${on}.`);
+      else if (ready.hasScript && !given.script.includes('CI_START_CONDITION')) { log('Weekly builds: your fork has an older build script. Sync your fork to use them.'); return; }
+      else log(`Weekly builds: off. If you turn them on, Apple builds the latest ${ready.branch} every Sunday, and you don't have to sync your fork.`);
+      weeklyButton.textContent = on ? 'Stop weekly builds' : 'Build every week'; weeklyButton.hidden = false;
+    } catch (error) { log(`Could not look up weekly builds (${error.message}).`); }
   };
   for (const e of [team, repo, branch, last, appName, company]) e.addEventListener('input', reset);
   const run = async work => {
@@ -291,9 +322,17 @@
   });
   buildButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.ready) return;
+    await raiseNumber(current, log);
     await startBuild(current);
     log('Build started. {{buildTime}}', '#1a7f37');
     log('To follow it, close this form and choose Xcode Cloud in the menu at the top left.');
+  });
+  weeklyButton.onclick = () => run(async () => {
+    const current = plan; reset(); if (!current?.ready) return;
+    if (!current.weekly) await raiseNumber(current, log);
+    await setWeekly(current, !current.weekly);
+    log(current.weekly ? 'Weekly builds are off.' : 'Weekly builds are on. To choose when to install them, turn off Automatic Updates for {{name}} in TestFlight.', '#1a7f37');
+    await offerBuild(current);
   });
   close.onclick = () => panel.remove();
   run(async () => {
