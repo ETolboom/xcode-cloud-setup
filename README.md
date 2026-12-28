@@ -1,6 +1,6 @@
 # Build Loop with Xcode Cloud
 
-**Not ready yet.** This is still being tested.
+This is still in testing.
 
 People who already build Loop with GitHub can use this to set up Xcode Cloud from an iPhone, without a Mac. The guide is at https://loopkit.github.io/xcode-cloud-setup/.
 
