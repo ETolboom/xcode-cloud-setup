@@ -5,6 +5,7 @@
   const HOST = 'appstoreconnect.apple.com';
   const NAME = '{{name}}', CONTAINER = '{{container}}', SCHEME = '{{scheme}}', MIN_IOS = '{{minIOS}}';
   const FIRST_TIME = {{firstTime}}; // may create the app and a TestFlight group; identifiers.js has done the part before it
+  const ONLY_PHONES = {{onlyPhones}}; // turn off Mac and Vision Pro for this app
   const AUTOMATIC = {{automatic}}; // offer automatic updates, which need LOOP_AUTO_UPDATE in the app's build script
   if (FIRST_TIME && location.hostname === 'developer.apple.com') return;
 
@@ -121,6 +122,23 @@
     }
     await api('PUT', path, { ...content, start_conditions: starts, environment_variables: others });
     return on ? branch : '';
+  }
+
+  // Tells Apple that this app is not for Macs or Vision Pro: its App Store switches, and those of its TestFlight groups.
+  // Apple turns them all on by itself, then emails about every build that the app can't work there. Returns whether any was on.
+  async function onlyPhones(app) {
+    const switches = { iosAppToMacAppStoreOptInSetting: 'isOptedInToDistributeIosAppOnMacAppStore', iosAppToAppStoreOnVisionOsOptInSetting: 'isOptedInToDistributeIosAppToAppStoreOnVisionOs' };
+    const { data, included = [] } = await website('GET', `/iris/v1/apps/${app}?include=${Object.keys(switches).join()}`), found = [];
+    for (const [name, attribute] of Object.entries(switches)) {
+      const { type, id } = data.relationships?.[name]?.data || {}, setting = included.find(i => i.type === type && i.id === id);
+      if (setting?.attributes?.[attribute] === true) found.push({ type, id, attributes: { [attribute]: false } });
+    }
+    for (const { id, attributes: a } of (await website('GET', `/iris/v1/betaGroups?filter[app]=${encodeURIComponent(app)}&limit=50`)).data) {
+      const on = ['iosBuildsAvailableForAppleSiliconMac', 'iosBuildsAvailableForAppleVision'].filter(k => a[k] === true);
+      if (on.length) found.push({ type: 'betaGroups', id, attributes: Object.fromEntries(on.map(k => [k, false])) });
+    }
+    for (const item of found) await website('PATCH', `/iris/v1/${item.type}/${item.id}`, { data: item });
+    return found.length > 0;
   }
 
   // Puts the signed-in person in a TestFlight group that gets every build. The address stays between this page and Apple.
@@ -324,6 +342,12 @@
     // Apple's page can't read GitHub. If the shortcut didn't look, people can look for themselves.
     if (!ready.hasScript) log('Synced your fork? This link should show a file', '#0a63c9', `https://github.com/${ready.repo}/blob/${ready.branch.split('/').map(encodeURIComponent).join('/')}/ci_scripts/ci_post_clone.sh`);
   };
+  // Never a reason to stop: the app works the same if this fails.
+  const offerOnlyPhones = async ({ app }) => {
+    if (!ONLY_PHONES || !app) return;
+    try { if (await onlyPhones(app)) log('Mac and Vision Pro: turned off, because {{name}} is only for iPhone'); }
+    catch (error) { log(`Could not turn off Mac and Vision Pro (${error.message}). You can ignore this.`); }
+  };
   const canUpdate = plan => AUTOMATIC && ['main', 'dev'].includes(plan.branch) && plan.hasScript && given.script.includes(LATEST);
   const SHARED = 'Each one is a new version for every phone that uses your TestFlight. To choose when each phone installs it, turn off Automatic Updates for {{name}} in TestFlight on that phone.';
   // A new setup gets automatic updates. For one that exists, people choose.
@@ -365,12 +389,13 @@
   goButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current) return;
     const ready = await setUp(current, log, id => { made = { id, bundle: current.bundle, repo: current.repo }; });
-    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true); await offerAutomatic(ready, true);
+    made = null; log('Done. Xcode Cloud is set up.', '#1a7f37'); await offerBuild(ready, true); await offerAutomatic(ready, true); await offerOnlyPhones(ready);
   });
   testerButton.onclick = () => run(async () => {
     const current = plan; reset(); if (!current?.app) return;
     let group;
     try { group = await addMe(current.app, log); } catch (error) { log(`Apple refused that (${error.message}). ${BY_HAND}`, '#b00020'); }
+    await offerOnlyPhones(current);
     if (group) try { await connectGroups(current, [group]); } catch (error) { log(`Could not send builds to your TestFlight group (${error.message}). ${GROUP_BY_HAND}`, '#b00020'); }
     plan = current; buildButton.hidden = false;
   });
@@ -391,7 +416,7 @@
     if (!current.automatic) await raiseNumber(current, log);
     if (await automatic(current, !current.automatic)) {
       log(`Automatic updates are on. Apple builds LoopKit's latest ${current.branch} every Sunday. Builds you start by hand use it too.`, '#1a7f37');
-      log(SHARED);
+      log(SHARED); await offerOnlyPhones(current);
     } else log('Automatic updates are off. Builds now use your fork as it is, which may be older than the {{name}} you are running. Sync your fork before you start a build.', '#1a7f37');
     plan = current; buildButton.hidden = false;
   });

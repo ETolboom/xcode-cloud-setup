@@ -2,7 +2,7 @@
 export const apps = {
   loop: {
     automatic: 'false', // 'true' once LoopWorkspace's main and dev have LOOP_AUTO_UPDATE
-    folder: '', firstTime: 'false', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
+    onlyPhones: 'true', folder: '', firstTime: 'false', name: 'Loop', fork: 'LoopWorkspace', upstream: 'LoopKit/LoopWorkspace',
     container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', bundle: 'com.${team.wwdr_team_id}.loopkit.Loop',
     variables: '[]',
     noScript: 'Make sure the username and branch are right. If they are, sync your fork.',
@@ -14,7 +14,7 @@ export const apps = {
     otherApp: 'Do you use Trio? See <a href="trio/">Build Trio with Xcode Cloud</a>.',
   },
   trio: {
-    folder: 'trio/', automatic: 'false', firstTime: 'false', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
+    folder: 'trio/', automatic: 'false', onlyPhones: 'false', firstTime: 'false', name: 'Trio', fork: 'Trio', upstream: 'nightscout/Trio',
     container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', bundle: 'org.nightscout.${team.wwdr_team_id}.trio',
     variables: '[]',
     noScript: 'Trio may not have one yet: see the top of the guide. If it does, make sure the username and branch are right, and sync your fork.',
@@ -53,7 +53,7 @@ apps.new = {
 };
 // LoopFollow, for new and existing builders alike: only what is missing is added. Its build script is in loopandlearn/LoopFollow#898.
 apps.follow = {
-  folder: 'loopfollow/', automatic: 'false', page: 'page-new.html', shortcut: 'Set Up New LoopFollow', firstTime: 'true', name: 'LoopFollow', fork: 'LoopFollow', upstream: 'loopandlearn/LoopFollow',
+  folder: 'loopfollow/', automatic: 'false', onlyPhones: 'false', page: 'page-new.html', shortcut: 'Set Up New LoopFollow', firstTime: 'true', name: 'LoopFollow', fork: 'LoopFollow', upstream: 'loopandlearn/LoopFollow',
   container: 'LoopFollow.xcworkspace', scheme: 'LoopFollow', minIOS: '18.0', bundle: 'com.${team.wwdr_team_id}.LoopFollow', variables: '[]',
   noScript: 'For now only the dev branch of LoopFollow has one. Make sure the username is right and the branch is dev, and sync your fork.',
   buildTime: 'When it finishes, it appears in TestFlight.', pageBuildTime: 'When the build finishes, LoopFollow appears there.',
@@ -75,6 +75,7 @@ apps.follow = {
 // What the guides say about later builds, with and without automatic updates.
 for (const app of Object.values(apps)) {
   const isNew = app.page === 'page-new.html';
+  app.mailNote = app.onlyPhones !== 'true' ? '' : `\n<p><b>Apple may email you that the build "has one or more issues"</b>, about Macs with Apple silicon and Apple Vision Pro. You can ignore that email: ${app.name} isn't made for those devices, and it works the same on your iPhone.</p>`;
   app.later = app.automatic !== 'true'
     ? (isNew ? '<p>Builds never start by themselves, and each one expires after 90 days. To build again, open your copy on GitHub and tap <b>Sync fork</b>, then run the shortcut in App Store Connect, tap <b>Check</b>, and tap <b>Start a build</b>.</p>'
       : '<p>To build again later, sync your fork, run the shortcut the same way, tap <b>Check</b>, then <b>Start a build</b>. Builds never start by themselves, and each one expires after 90 days, so build again before then.</p>')

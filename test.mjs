@@ -7,6 +7,7 @@ const expected = {
   loop: { name: 'Loop', fork: 'LoopWorkspace', bundle: 'com.ABCDE12345.loopkit.Loop', container: 'LoopWorkspace.xcworkspace', scheme: 'LoopWorkspace', minIOS: '17.6', variables: {} },
   trio: { name: 'Trio', fork: 'Trio', bundle: 'org.nightscout.ABCDE12345.trio', container: 'Trio.xcworkspace', scheme: 'Trio', minIOS: '17.6', variables: {} },
 };
+expected.loop.onlyPhones = true;
 expected.new = { ...expected.loop, firstTime: true };
 expected.follow = { name: 'LoopFollow', fork: 'LoopFollow', bundle: 'com.ABCDE12345.LoopFollow', container: 'LoopFollow.xcworkspace', scheme: 'LoopFollow', minIOS: '18.0', variables: {}, firstTime: true };
 // The page for Apple's developer site, and what each identifier must have there.
@@ -21,7 +22,7 @@ const bookmark = key => source(key).replace("'appstoreconnect.apple.com'", "'loc
 // The same bookmark as on Apple's developer site: that host becomes this one instead.
 const onDeveloperSite = key => readFileSync(new URL(`bookmarklet-${key}.txt`, import.meta.url), 'utf8').replaceAll(encodeURIComponent("'developer.apple.com'"), encodeURIComponent("'localhost'"));
 function page(mark, app) {
-  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, groups = null, counter = 58;
+  const calls = []; let mode = 'ok', failOnce = null, product = null, group = false, appMade = false, flow = {}, tester = false, unlisted = 0, groups = null, counter = 58, mac = true, vision = true, refuse = false;
   const T = '/ci/api/teams/t1', reply = (s, b) => new Response(b === undefined ? '' : JSON.stringify(b), { status: s });
   const real = window.fetch;
   // The page's own fetch hangs, as on Apple's page; the form must use the frame's.
@@ -36,6 +37,12 @@ function page(mark, app) {
     const person = (username, firstName) => ({ attributes: { username, firstName, lastName: 'B' } });
     if (url.startsWith('/iris/v1/users')) return reply(200, { data: [person('someone@example.com', 'A'), ...(mode === 'team' ? [person('other-someone@example.com', 'C')] : [])] });
     if (url === '/users/current/setup') return reply(200, { data: { email: 'Someone@example.com' } });
+    const setting = (type, k, v) => ({ type, id: 's', attributes: { [k]: v } }), M = 'isOptedInToDistributeIosAppOnMacAppStore', V = 'isOptedInToDistributeIosAppToAppStoreOnVisionOs';
+    if (m === 'PATCH' && refuse) return reply(403, { errors: [{ detail: 'no role' }] });
+    if (m === 'PATCH' && url === '/iris/v1/macs/s') { mac = body.data.attributes[M]; return reply(200, { data: {} }); }
+    if (m === 'PATCH' && url === '/iris/v1/visions/s') { vision = body.data.attributes[V]; return reply(200, { data: {} }); }
+    if (m === 'PATCH' && url.startsWith('/iris/v1/betaGroups/')) { Object.assign(groups.find(g => g.id === body.data.id).attributes, body.data.attributes); return reply(200, { data: {} }); }
+    if (url.startsWith('/iris/v1/apps/9?include=')) return reply(200, { data: { id: '9', relationships: { iosAppToMacAppStoreOptInSetting: { data: { type: 'macs', id: 's' } }, iosAppToAppStoreOnVisionOsOptInSetting: { data: { type: 'visions', id: 's' } } } }, included: [setting('macs', M, mac), setting('visions', V, vision)] });
     if (url.includes('/betaTesters?')) return reply(200, { data: tester ? [{}] : [] });
     if (url.startsWith('/iris/v1/betaGroups') && m === 'GET') return mode === 'nolookup' ? reply(403) : reply(200, { data: groups || group ? groups || [{ id: 'g1', attributes: { isInternalGroup: true, hasAccessToAllBuilds: true } }] : [{ attributes: { isInternalGroup: false } }] });
     if (url === '/iris/v1/betaGroups') { group = true; return reply(201, { data: { id: 'g1' } }); }
@@ -72,7 +79,7 @@ function page(mark, app) {
   const fill = (r = 'me/' + app.fork, n = '') => { const f = $().querySelectorAll('input'); f[0].value = r; f[2].value = n; f.forEach(e => e.dispatchEvent(new Event('input'))); };
   const click = async i => { buttons()[i].click(); await wait(250); };
   const out = [], ok = (name, pass) => out.push((pass ? 'pass ' : 'FAIL ') + name);
-  const made = () => calls.filter(c => !/scm-repositories|preflight/.test(c.p));
+  const made = () => calls.filter(c => c.m !== 'PATCH' && !/scm-repositories|preflight/.test(c.p)), turned = () => calls.filter(c => c.m === 'PATCH');
   // A workflow made before the form connected TestFlight groups, with settings the form does not know.
   const old = () => ({ name: 'TestFlight', actions: [{ id: 'a1', action_type: 'archive' }], post_actions: [], start_conditions: { manual: {} }, environment_variables: [{ id: 'v' }], future: { x: 1 } });
   const G = (id, all = true, inside = true) => ({ id, attributes: { isInternalGroup: inside, hasAccessToAllBuilds: all } }), sent = () => flow.post_actions?.[0]?.deployment_config?.testflight_deployment_ids?.beta_group_ids?.join();
@@ -136,6 +143,13 @@ function page(mark, app) {
         delete window.SHORTCUT; await scenario('exists'); fill(); await click(0); ok('the bookmark explains', buttons()[5].hidden && /with the shortcut/.test(text()));
       }
       delete window.SHORTCUT;
+      const macVision = { iosBuildsAvailableForAppleSiliconMac: true, iosBuildsAvailableForAppleVision: true }, phone = async () => { mac = vision = true; await scenario('ok'); tester = true; groups = [G('g1'), G('g2', false)]; Object.assign(groups[0].attributes, macVision); fill(); await click(0); };
+      await phone(); ok('check leaves Mac and Vision Pro alone', turned().length === 0); await click(1); const g = groups[0].attributes;
+      if (app.onlyPhones) {
+        ok('turns off Mac and Vision Pro', !mac && !vision && !g.iosBuildsAvailableForAppleSiliconMac && !g.iosBuildsAvailableForAppleVision && g.hasAccessToAllBuilds && turned().length === 3 && /only for iPhone/.test(text()));
+        await phone(); mac = false; delete groups[0].attributes.iosBuildsAvailableForAppleVision; await click(1); ok('changes only what is on', turned().map(c => c.p).sort().join() === '/iris/v1/betaGroups/g1,/iris/v1/visions/s');
+        await phone(); refuse = true; await click(1); refuse = false; ok('setup finishes if Apple refuses that', /Done\./.test(text()) && /You can ignore this/.test(text()) && !buttons()[3].hidden);
+      } else ok('leaves Mac and Vision Pro to other apps', turned().length === 0 && mac && vision && /Done\./.test(text()));
       await scenario('halfway'); fill(); await click(0); ok('notices a half-finished setup', /stopped halfway/.test(text()) && made().length === 0 && !buttons()[1].hidden && buttons()[3].hidden);
       await click(1); ok('finishes it without linking again', /Done\./.test(text()) && flow.actions[0].action_type === 'archive' && !made().some(x => /onboard-target|distribution-setup|builds/.test(x.p)));
       for (const [script, name, re] of [['#!/bin/sh', 'me', /found in your fork/], ['Not Found', 'me', /has no build script/], ['Not Found', 'other', /^(?!.*build script)/is], ['', 'me', /^(?!.*build script)/is]]) {
