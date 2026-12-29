@@ -111,7 +111,7 @@ function page(mark, app) {
       await look([G('a', false), G('b', false)]); ok('never picks between groups', /add the build there/.test(text()) && buttons()[4].hidden && made().length === 0 && !buttons()[3].hidden);
       await look([G('g1')]); failOnce = 'workflows-v15'; await click(4); ok('explains adding a build by hand', /HTTP 500/.test(text()) && /add the build there/.test(text()) && !flow.post_actions.length && !buttons()[3].hidden);
       await scenario('ok'); tester = true; groups = [G('g1')]; fill(); await click(0); await click(1); ok('a new setup connects the group', /your group gets every build/.test(text()) && sent() === 'g1' && flow.actions[0].id === flow.post_actions[0].deployment_config.archive_action_id);
-      const go = async (script, b = 'main') => { window.SHORTCUT = { name: 'me', branch: b, script }; await scenario('exists'); tester = true; groups = [G('g1')]; await click(0); }, NEW = '#!/bin/sh LOOP_AUTO_UPDATE';
+      const go = async (script, b = 'main') => { window.SHORTCUT = { name: 'me', branch: b, script }; await scenario('exists'); tester = true; groups = [G('g1')]; await click(0); }, NEW = '#!/bin/sh\nLOOP_AUTO_UPDATE\nLOOP_AUTO_UPDATE';
       await go(NEW);
       if (!app.automatic) ok('does not offer automatic updates', buttons()[5].hidden && !/Automatic updates/.test(text()));
       else {

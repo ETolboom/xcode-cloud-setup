@@ -12,6 +12,8 @@ for (const key of wanted) {
   writeFileSync(here(out + 'index.html'), fill(read(app.page || 'page.html'), app).replace('BOOKMARK_TEXT', () => mark));
   writeFileSync(here(`bookmarklet-${key}.txt`), mark);
   const name = `${app.shortcut || `Set Up ${app.name} Builds`}.shortcut`, raw = `${mkdtempSync(tmpdir() + '/xcode-cloud-shortcut-')}/${name}`; // its own folder: two builds at once must not mix
+  const setting = /const LATEST = '(\w+)'/.exec(source)?.[1], pattern = /WFMatchTextPattern='([^']+)'/.exec(read('shortcut.py'))?.[1];
+  if (!setting || !pattern?.split('|').includes(setting)) throw new Error('the shortcut does not tell the form whether the build script has automatic updates');
   execFileSync('python3', ['-I', here('shortcut.py').pathname, raw, app.name, app.fork], { input: source });
   execFileSync('shortcuts', ['sign', '--mode', 'anyone', '--input', raw, '--output', here(out).pathname + name], { timeout: 50000, stdio: ['ignore', 'ignore', 'pipe'] });
   const needle = "HOST = 'appstoreconnect.apple.com'", file = readFileSync(raw);

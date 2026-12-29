@@ -23,7 +23,7 @@ branch = add('choosefromlist', 'Chosen Item', WFInput={'Value': branches, 'WFSer
 header = {'WFItemType': 0, 'WFKey': text('Accept'), 'WFValue': text('application/vnd.github.raw+json')}
 page = add('downloadurl', 'Contents of URL', WFURL=text('https://api.github.com/repos/%s/' + fork + '/contents/ci_scripts/ci_post_clone.sh?ref=%s', name, branch),
     ShowHeaders=True, WFHTTPMethod='GET', WFHTTPHeaders={'Value': {'WFDictionaryFieldValueItems': [header]}, 'WFSerializationType': 'WFDictionaryFieldValue'})
-found = add('text.match', 'Matches', text=text('%s', page), WFMatchTextPattern='#!/bin/sh|Not Found')
+found = add('text.match', 'Matches', text=text('%s', page), WFMatchTextPattern='#!/bin/sh|LOOP_AUTO_UPDATE|Not Found')  # all the form gets to see of the script
 start = text('const SHORTCUT = { name: `%s`, branch: `%s`, script: `%s` };\n', name, branch, found)
 start['Value']['string'] += sys.stdin.read() + '\ncompletion();'  # completion() tells Shortcuts the script is done; the form stays on the page
 add('runjavascriptonwebpage', WFJavaScript=start, WFInput={'Value': {'Type': 'ExtensionInput'}, 'WFSerializationType': 'WFTextTokenAttachment'})
