@@ -72,6 +72,15 @@ apps.follow = {
   ]),
   capabilityNames: apps.new.capabilityNames,
 };
+// What the guides say about later builds, with and without automatic updates.
+for (const app of Object.values(apps)) {
+  const isNew = app.page === 'page-new.html';
+  app.later = app.automatic !== 'true'
+    ? (isNew ? '<p>Builds never start by themselves, and each one expires after 90 days. To build again, open your copy on GitHub and tap <b>Sync fork</b>, then run the shortcut in App Store Connect, tap <b>Check</b>, and tap <b>Start a build</b>.</p>'
+      : '<p>To build again later, sync your fork, run the shortcut the same way, tap <b>Check</b>, then <b>Start a build</b>. Builds never start by themselves, and each one expires after 90 days, so build again before then.</p>')
+    : `<p><b>Updates are automatic.</b> Apple builds the latest ${app.name} every Sunday and puts it in your TestFlight, so you don't have to sync your ${isNew ? 'copy on GitHub' : 'fork'}. Each build still expires after 90 days, so install a newer one before then. If Automatic Updates is on in TestFlight, they install by themselves.${isNew ? '' : ' <b>If you set this up before automatic updates existed</b>, sync your fork once, download the shortcut again, and run it. Tap <b>Check</b>, then <b>Turn on automatic updates</b>.'}</p>
+<p>To get a new version sooner, run the shortcut, tap <b>Check</b>, then <b>Start a build</b>. The same form can turn automatic updates off. If Apple emails you that a build failed, no new version was made, and the ${app.name} you have installed keeps working until it expires.</p>`;
+}
 export const fill = (text, app) => text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
   if (app[key] === undefined) throw new Error('no value for ' + key);
   return app[key];
