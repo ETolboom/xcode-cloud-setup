@@ -14,7 +14,17 @@ def text(string, *values):  # each %s becomes a value from an earlier action
         ranges['{%d, 1}' % (len(out.encode('utf-16-le')) // 2)] = value
         out += SLOT + part
     return {'Value': {'string': out, 'attachmentsByRange': ranges}, 'WFSerializationType': 'WFTextTokenString'}
-answer = add('ask', 'Ask for Input', WFAskActionPrompt='Your GitHub username', WFInputType='Text')
+# Shortcuts asks for the name once, when the shortcut is added, and saves it in this first action. If it was left empty, ask every time.
+saved = add('gettext', 'Text', WFTextActionText='')
+QUESTION = {'ActionIndex': 0, 'Category': 'Parameter', 'ParameterKey': 'WFTextActionText', 'DefaultValue': '', 'Text': 'Your GitHub username'}
+typed = add('text.match', 'Matches', text=text('%s', saved), WFMatchTextPattern=r'[\w.-][\w./-]*')
+group = str(uuid.uuid4()).upper()
+add('conditional', GroupingIdentifier=group, WFControlFlowMode=0, WFCondition=100,  # 100: has any value
+    WFInput={'Type': 'Variable', 'Variable': {'Value': typed, 'WFSerializationType': 'WFTextTokenAttachment'}})
+add('gettext', 'Text', WFTextActionText=text('%s', typed))
+add('conditional', GroupingIdentifier=group, WFControlFlowMode=1)
+add('ask', 'Ask for Input', WFAskActionPrompt='Your GitHub username', WFInputType='Text')
+answer = add('conditional', 'If Result', GroupingIdentifier=group, WFControlFlowMode=2)
 # Keep only characters a GitHub name can have. This also keeps the answer safe inside the script below.
 name = add('text.replace', 'Updated Text', WFInput=text('%s', answer), WFReplaceTextFind=r'[^\w./-]', WFReplaceTextReplace='', WFReplaceTextRegularExpression=True)
 branches = add('list', 'List', WFItems=['main', 'dev'])  # chosen, not typed: the keyboard would capitalise it. The form takes any other branch.
@@ -29,5 +39,5 @@ start['Value']['string'] += sys.stdin.read() + '\ncompletion();'  # completion()
 add('runjavascriptonwebpage', WFJavaScript=start, WFInput={'Value': {'Type': 'ExtensionInput'}, 'WFSerializationType': 'WFTextTokenAttachment'})
 plistlib.dump({'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900', 'WFWorkflowClientVersion': '2600.0',
     'WFWorkflowIcon': {'WFWorkflowIconStartColor': 463140863, 'WFWorkflowIconGlyphNumber': 59511}, 'WFWorkflowTypes': ['ActionExtension'],
-    'WFWorkflowInputContentItemClasses': ['WFSafariWebPageContentItem'], 'WFWorkflowOutputContentItemClasses': [], 'WFWorkflowImportQuestions': [],
+    'WFWorkflowInputContentItemClasses': ['WFSafariWebPageContentItem'], 'WFWorkflowOutputContentItemClasses': [], 'WFWorkflowImportQuestions': [QUESTION],
     'WFWorkflowHasShortcutInputVariables': True, 'WFWorkflowActions': actions}, open(output, 'wb'), fmt=plistlib.FMT_BINARY)
